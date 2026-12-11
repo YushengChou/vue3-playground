@@ -122,6 +122,7 @@ interface Feature {
 }
 
 const features: Feature[] = [
+  { name: '位置模擬器', path: '/location-joystick', desc: 'Android 測試用選點、搖桿與路線移動', emoji: '🕹️' },
   { name: '計算機', path: '/calculator', desc: '流暢的擬態設計與鍵盤支援', emoji: '🧮' },
   { name: '象棋暗棋', path: '/banqi', desc: '翻棋、吃子與雙人同機對戰', emoji: '♟️' },
   { name: '倒數計時', path: '/countdown', desc: '精準的時效管理工具', emoji: '⌛' },

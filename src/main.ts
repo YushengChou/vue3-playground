@@ -5,7 +5,5 @@ import { router } from './router'
 import 'uno.css'
 import 'leaflet/dist/leaflet.css'
 
-createApp(App)
-  .use(router)
-  .mount('#app')
+createApp(App).use(router).mount('#app')
 

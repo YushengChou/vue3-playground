@@ -8,7 +8,8 @@ import { fileURLToPath, URL } from 'node:url'
 export default defineConfig(({ mode }) => ({
   // GitHub Pages needs the repository path; Capacitor serves dist at the
   // root of its native WebView.
-  base: mode === 'capacitor' ? './' : '/vue3-playground/',
+  // Native WebView loads files from app assets, not the GitHub Pages path.
+  base: mode === 'capacitor' || mode === 'joystick' ? './' : '/vue3-playground/',
   plugins: [
     vue(),
     AutoImport({
@@ -24,7 +25,18 @@ export default defineConfig(({ mode }) => ({
       dts: 'src/auto-imports.d.ts',
       vueTemplate: true,
     }),
-    UnoCSS()
+    UnoCSS(),
+    {
+      name: 'joystick-entry',
+      transformIndexHtml: {
+        order: 'pre',
+        handler(html) {
+          return mode === 'joystick'
+            ? html.replace('/src/main.ts', '/src/main-joystick.ts')
+            : html
+        },
+      },
+    },
   ],
   resolve: {
     alias: {

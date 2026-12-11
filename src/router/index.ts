@@ -25,6 +25,7 @@ const routes = [
   { path: '/qrcode', component: QRCodeGenerator, meta: { title: 'QR Code 產生器' } },
   { path: '/banqi', component: Banqi, meta: { title: '象棋暗棋' } },
   { path: '/location', component: () => import('@/pages/common/LocationDemo.vue'), meta: { title: '定位功能' } },
+  { path: '/location-joystick', component: () => import('@/pages/common/LocationJoystick.vue'), meta: { title: '位置模擬器' } },
   { path: '/btn-naughty', component: () => import('@/pages/common/BtnNaughtyDemo.vue'), meta: { title: '調皮的按鈕' } },
   // Catch-all route to redirect back to home
   { path: '/:pathMatch(.*)*', redirect: '/' }
