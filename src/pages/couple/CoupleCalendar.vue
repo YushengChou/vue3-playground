@@ -96,6 +96,8 @@
         <p class="eyebrow">SETTINGS</p><h2>我的設定</h2>
         <p class="profile-copy">名稱、生日與顏色會顯示在你的個人行程上。</p>
         <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
+        <label class="anniversary-color">紀念日顏色<input v-model="profile.anniversaryColor" type="color" /></label>
+        <label class="anniversary-color">一起行程顏色<input v-model="profile.togetherColor" type="color" /></label>
         <button class="invite-from-settings" type="button" @click="openInvite">邀請對方加入</button>
         <button class="logout-from-settings" type="button" @click="logoutConfirm = true">登出目前帳號</button>
         <button class="save" type="submit">儲存設定</button>
@@ -214,11 +216,11 @@ let stopAuthListener: (() => void) | undefined
 let activeCalendarId = ''
 let applyingRemoteData = false
 const calendarReady = ref(false)
-interface CoupleProfile { mineName: string; birthday: string; partnerName: string; mineColor: string; partnerColor: string; togetherColor: string }
-const defaultProfile = (): CoupleProfile => ({ mineName: '', birthday: '', partnerName: '對方', mineColor: '#60a5fa', partnerColor: '#a78bfa', togetherColor: '#fdba74' })
+interface CoupleProfile { mineName: string; birthday: string; partnerName: string; mineColor: string; partnerColor: string; togetherColor: string; anniversaryColor: string }
+const defaultProfile = (): CoupleProfile => ({ mineName: '', birthday: '', partnerName: '對方', mineColor: '#60a5fa', partnerColor: '#a78bfa', togetherColor: '#fdba74', anniversaryColor: '#737373' })
 const profile = reactive(defaultProfile())
-const savedProfile = ref({ mineName: '', birthday: '', mineColor: profile.mineColor })
-const profileHasUnsavedChanges = computed(() => profile.mineName !== savedProfile.value.mineName || profile.birthday !== savedProfile.value.birthday || profile.mineColor !== savedProfile.value.mineColor)
+const savedProfile = ref({ mineName: '', birthday: '', mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor, togetherColor: profile.togetherColor })
+const profileHasUnsavedChanges = computed(() => profile.mineName !== savedProfile.value.mineName || profile.birthday !== savedProfile.value.birthday || profile.mineColor !== savedProfile.value.mineColor || profile.anniversaryColor !== savedProfile.value.anniversaryColor || profile.togetherColor !== savedProfile.value.togetherColor)
 const freshDraft = (date = todayKey, kind: EventKind = 'together'): Omit<CoupleEvent, 'id'> => ({ title: '', date, endDate: date, time: '19:00', allDay: false, kind })
 const draft = reactive(freshDraft())
 
@@ -257,7 +259,7 @@ function partnerName() { return Object.entries(members.value).find(([id]) => id 
 function kindLabel(kind: EventKind) { return ({ together: '一起', mine: `${profile.mineName}的行程`, partner: `${partnerName()}的行程`, anniversary: '紀念日', vacation: '休假', work: '上班' })[kind] }
 function eventColor(kind: EventKind, ownerId?: string) {
   if (kind === 'together') return profile.togetherColor
-  if (kind === 'anniversary') return '#737373'
+  if (kind === 'anniversary') return profile.anniversaryColor
   return members.value[ownerId ?? user.value?.uid ?? '']?.color ?? profile.mineColor
 }
 function eventStyle(kind: EventKind, ownerId?: string) { const color = eventColor(kind, ownerId); return { backgroundColor: `${color}40`, color } }
@@ -292,11 +294,11 @@ async function saveProfile() {
   profileConfigured.value = true
   profileOpen.value = false
   if (!user.value) return
-  const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor }
+  const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
   await setDoc(doc(db, 'coupleProfiles', user.value.uid), { profile: own, updatedAt: serverTimestamp() }, { merge: true })
-  if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, updatedAt: serverTimestamp() }, { merge: true })
+  if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, togetherColor: profile.togetherColor, updatedAt: serverTimestamp() }, { merge: true })
   syncBirthdayEvent()
-  savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color }
+  savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color, anniversaryColor: own.anniversaryColor, togetherColor: profile.togetherColor }
 }
 function requestTab(tab: Tab) {
   if (tab === activeTab.value) return
@@ -311,6 +313,8 @@ function discardProfileAndSwitchTab() {
   profile.mineName = savedProfile.value.mineName
   profile.birthday = savedProfile.value.birthday
   profile.mineColor = savedProfile.value.mineColor
+  profile.anniversaryColor = savedProfile.value.anniversaryColor
+  profile.togetherColor = savedProfile.value.togetherColor
   if (pendingTab.value) activeTab.value = pendingTab.value
   pendingTab.value = null
   unsavedProfileConfirm.value = false
@@ -325,7 +329,9 @@ async function saveProfileAndSwitchTab() {
 function openComposer(date: string, kind: EventKind = 'together') { Object.assign(draft, freshDraft(date, kind)); composerOpen.value = true }
 function saveEvent() {
   if (!draft.endDate || draft.endDate < draft.date) draft.endDate = draft.date
-  events.value.push({ ...draft, id: crypto.randomUUID(), ownerId: draft.kind === 'together' || draft.kind === 'anniversary' ? undefined : user.value?.uid })
+  const event: CoupleEvent = { ...draft, id: crypto.randomUUID() }
+  if (draft.kind !== 'together' && draft.kind !== 'anniversary') event.ownerId = user.value?.uid
+  events.value.push(event)
   selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); composerOpen.value = false
 }
 function removeEvent(id: string) { events.value = events.value.filter(event => event.id !== id) }
@@ -364,10 +370,10 @@ async function createCalendar() {
   pairingError.value = ''
   const id = crypto.randomUUID()
   const code = randomInviteCode()
-  const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor }
+  const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
   const birthday = birthdayEvent()
   try {
-    await setDoc(doc(db, 'coupleCalendars', id), { memberIds: [user.value.uid], members: { [user.value.uid]: own }, inviteCode: code, events: birthday ? [birthday] : [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+    await setDoc(doc(db, 'coupleCalendars', id), { memberIds: [user.value.uid], members: { [user.value.uid]: own }, togetherColor: profile.togetherColor, inviteCode: code, events: birthday ? [birthday] : [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
     await setDoc(doc(db, 'coupleInvites', code), { calendarId: id, ownerId: user.value.uid, createdAt: serverTimestamp() })
     await setDoc(doc(db, 'coupleProfiles', user.value.uid), { calendarId: id, profile: own, updatedAt: serverTimestamp() }, { merge: true })
     createdInviteCode.value = code
@@ -382,7 +388,7 @@ async function joinCalendar() {
     const invite = await getDoc(doc(db, 'coupleInvites', code))
     const targetId = invite.data()?.calendarId as string | undefined
     if (!targetId) { pairingError.value = '找不到此邀請碼，請再確認一次。'; return }
-    const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor }
+    const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
     const birthday = birthdayEvent()
     const calendarUpdate: Record<string, unknown> = { memberIds: arrayUnion(user.value.uid), members: { [user.value.uid]: own }, updatedAt: serverTimestamp() }
     if (birthday) calendarUpdate.events = arrayUnion(birthday)
@@ -412,10 +418,12 @@ function startCalendarSync(id: string) {
   stopCalendarSync?.(); activeCalendarId = id; calendarReady.value = false
   stopCalendarSync = onSnapshot(doc(db, 'coupleCalendars', id), snapshot => {
     applyingRemoteData = true
-    const data = snapshot.data() as { events?: CoupleEvent[]; members?: Record<string, { name: string; color: string }>; inviteCode?: string } | undefined
+    const data = snapshot.data() as { events?: CoupleEvent[]; members?: Record<string, { name: string; color: string }>; inviteCode?: string; togetherColor?: string } | undefined
     events.value = data?.events ?? []
     members.value = data?.members ?? {}
     activeInviteCode.value = data?.inviteCode ?? ''
+    profile.togetherColor = data?.togetherColor ?? profile.togetherColor
+    savedProfile.value.togetherColor = profile.togetherColor
     const birthdayChanged = syncBirthdayEvent()
     calendarReady.value = true
     nextTick(() => { applyingRemoteData = false; if (birthdayChanged) void saveCalendar() })
@@ -430,9 +438,9 @@ onMounted(() => {
     if (!signedInUser) return
     stopProfileSync = onSnapshot(doc(db, 'coupleProfiles', signedInUser.uid), snapshot => {
       applyingRemoteData = true
-      const data = snapshot.data() as { profile?: { name?: string; birthday?: string; color?: string }; calendarId?: string } | undefined
-      Object.assign(profile, defaultProfile(), data?.profile ? { mineName: data.profile.name ?? '', birthday: data.profile.birthday ?? '', mineColor: data.profile.color ?? profile.mineColor } : {})
-      savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor }
+      const data = snapshot.data() as { profile?: { name?: string; birthday?: string; color?: string; anniversaryColor?: string }; calendarId?: string } | undefined
+      Object.assign(profile, defaultProfile(), data?.profile ? { mineName: data.profile.name ?? '', birthday: data.profile.birthday ?? '', mineColor: data.profile.color ?? profile.mineColor, anniversaryColor: data.profile.anniversaryColor ?? profile.anniversaryColor } : {})
+      savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor }
       profileConfigured.value = Boolean(data?.profile?.name?.trim() && data?.profile?.birthday)
       profileOpen.value = !profileConfigured.value
       calendarId.value = data?.calendarId ?? ''
@@ -1089,7 +1097,7 @@ $surface: #fff;
 }
 .profile-row {
   display:grid;
-  grid-template-columns:minmax(0,1fr) minmax(0,1fr) 64px;
+  grid-template-columns:minmax(0,.75fr) minmax(0,1.25fr) 48px;
   gap:12px
 }
 .profile-row label {
@@ -1097,6 +1105,9 @@ $surface: #fff;
 }
 .profile-row input {
   min-width:0;
+}
+.profile-row label:last-child input {
+  justify-self:end;
 }
 .profile-form input[type=color] {
   height:44px;
@@ -1164,10 +1175,20 @@ $surface: #fff;
   font-size:15px
 }
 .settings-card input[type=color] {
-  width:44px;
-  min-width:44px;
-  height:44px;
+  box-sizing:border-box;
+  width:40px;
+  min-width:40px;
+  height:40px;
   padding:3px
+}
+.settings-card .anniversary-color {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 48px;
+  align-items:center;
+  gap:12px;
+}
+.settings-card .anniversary-color input {
+  justify-self:end;
 }
 .bottom-tabs {
   position:fixed;
