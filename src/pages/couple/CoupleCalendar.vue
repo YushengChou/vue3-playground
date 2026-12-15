@@ -440,7 +440,7 @@ onMounted(() => {
       applyingRemoteData = true
       const data = snapshot.data() as { profile?: { name?: string; birthday?: string; color?: string; anniversaryColor?: string }; calendarId?: string } | undefined
       Object.assign(profile, defaultProfile(), data?.profile ? { mineName: data.profile.name ?? '', birthday: data.profile.birthday ?? '', mineColor: data.profile.color ?? profile.mineColor, anniversaryColor: data.profile.anniversaryColor ?? profile.anniversaryColor } : {})
-      savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor }
+      savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor, togetherColor: profile.togetherColor }
       profileConfigured.value = Boolean(data?.profile?.name?.trim() && data?.profile?.birthday)
       profileOpen.value = !profileConfigured.value
       calendarId.value = data?.calendarId ?? ''
