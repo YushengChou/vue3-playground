@@ -1,7 +1,7 @@
 // src/firebase.ts
 import { initializeApp } from 'firebase/app'
 import { getFirestore } from 'firebase/firestore'
-import { getAuth, signInAnonymously } from 'firebase/auth'
+import { getAuth, GoogleAuthProvider, signInAnonymously, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth'
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? '',
@@ -22,3 +22,16 @@ export const auth = getAuth(app)
 export const anonymousLogin = async () => {
   await signInAnonymously(auth)
 }
+
+export const googleLogin = () => {
+  const provider = new GoogleAuthProvider()
+  // Always use a popup during local development. This avoids redirect-state
+  // handoff between localhost and firebaseapp.com while testing on a Mac.
+  if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+    return signInWithPopup(auth, provider)
+  }
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || window.matchMedia('(display-mode: standalone)').matches
+  return isMobile ? signInWithRedirect(auth, provider) : signInWithPopup(auth, provider)
+}
+export const logout = () => signOut(auth)

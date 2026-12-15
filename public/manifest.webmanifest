@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "一起日曆｜Couple Calendar",
+  "short_name": "一起日曆",
+  "description": "兩個人的共享行程與紀念日",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fafafa",
+  "theme_color": "#171717",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

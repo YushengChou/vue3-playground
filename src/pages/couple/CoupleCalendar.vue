@@ -1,0 +1,1369 @@
+<template>
+  <main v-if="authReady && !user" class="auth-page">
+    <section class="auth-card">
+      <h1>UsDay</h1>
+      <p>使用 Google 帳號登入後，即可建立與保存你們的行程。</p>
+      <p v-if="authError" class="auth-error">{{ authError }}</p>
+      <button class="google-login" :disabled="authSubmitting" type="button" @click="signInWithGoogle"><span>G</span>{{ authSubmitting ? '正在前往 Google…' : '使用 Google 登入' }}</button>
+    </section>
+  </main>
+  <main v-else-if="user" class="calendar-app">
+    <header class="topbar">
+      <router-link v-if="showBackButton" class="back" to="/" aria-label="回到工具首頁">←</router-link>
+      <div>
+        <h1>UsDay </h1>
+      </div>
+      <div class="top-actions"><button class="add-button" type="button" @click="openComposer(selectedDate, activeTab === 'anniversaries' ? 'anniversary' : 'together')">＋ <span>新增</span></button></div>
+    </header>
+
+    <section v-if="pairingReady && !calendarId" class="pairing-card">
+      <p class="eyebrow">PAIR YOUR CALENDAR</p>
+      <h2>建立兩人的共享日曆</h2>
+      <p>建立後把邀請碼傳給對方；對方使用自己的 Google 帳號登入並輸入邀請碼後，就會看到同一份行程。</p>
+      <div v-if="createdInviteCode" class="invite-result"><span>邀請碼</span><strong>{{ createdInviteCode }}</strong><button type="button" @click="copyInviteCode">複製</button></div>
+      <button v-else class="save" type="button" @click="createCalendar">建立並取得邀請碼</button>
+      <div v-if="!createdInviteCode" class="join-form"><span>已有對方的邀請碼？</span><div><input v-model.trim="joinCode" maxlength="8" placeholder="輸入邀請碼" /><button type="button" @click="joinCalendar">加入</button></div></div>
+      <p v-if="pairingError" class="auth-error">{{ pairingError }}</p>
+    </section>
+
+    <template v-else-if="calendarReady">
+    <Transition name="tab-switch" mode="out-in">
+    <div :key="activeTab" class="tab-panel">
+    <section v-if="activeTab === 'anniversaries'" class="hero-card">
+      <p class="eyebrow">下一個重要日子</p>
+      <template v-if="nextAnniversary">
+        <h2>{{ nextAnniversary.title }}</h2>
+        <p class="countdown">{{ daysUntilEvent(nextAnniversary) === 0 ? '就是今天！' : `還有 ${daysUntilEvent(nextAnniversary)} 天` }}</p>
+      </template>
+      <p v-else class="empty-copy">新增一個紀念日，讓重要的日子不被忘記。</p>
+      <button type="button" class="text-button" @click="openComposer(todayKey, 'anniversary')">新增紀念日 →</button>
+    </section>
+
+    <section v-if="activeTab === 'anniversaries'" class="agenda anniversary-page">
+      <div class="section-heading"><div><p class="eyebrow">MEMORIES</p><h2>紀念日</h2></div><button type="button" class="small-add" @click="openComposer(todayKey, 'anniversary')">＋</button></div>
+      <div v-if="anniversaries.length" class="event-list"><article v-for="event in anniversaries" :key="event.id" class="event-row anniversary"><div class="event-mark" /><div class="event-detail"><p>{{ event.title }}</p><span>{{ eventDateText(event) }} · 還有 {{ Math.max(daysUntilEvent(event), 0) }} 天</span></div><button type="button" class="delete" @click="deleteConfirmId = event.id">×</button></article></div>
+      <button v-else class="empty-day" type="button" @click="openComposer(todayKey, 'anniversary')">還沒有紀念日，點此新增 ✦</button>
+    </section>
+
+    <template v-if="activeTab === 'home'">
+    <section class="calendar-card" aria-label="月曆">
+      <div class="month-heading">
+        <button type="button" aria-label="上個月" @click="moveMonth(-1)">‹</button>
+        <h2>{{ monthLabel }}</h2>
+        <button type="button" aria-label="下個月" @click="moveMonth(1)">›</button>
+      </div>
+      <div class="weekdays"><span v-for="day in weekdays" :key="day">{{ day }}</span></div>
+      <div class="days-grid">
+        <button
+          v-for="day in calendarDays"
+          :key="day.key"
+          class="day-cell"
+          :class="{ muted: !day.inMonth, selected: day.key === selectedDate, today: day.key === todayKey, holiday: holidayFor(day.key) }"
+          type="button"
+          @click="selectedDate = day.key"
+        >
+          <span class="date-number">{{ day.day }}</span>
+          <span v-if="holidayLabelFor(day.key)" class="holiday-name">{{ holidayLabelFor(day.key) }}</span>
+          <span v-if="eventsFor(day.key).length" class="event-bars">
+            <i v-for="event in eventsFor(day.key).slice(0, 2)" :key="event.id" :class="event.kind" :style="eventBarStyle(event, day.key)">{{ event.title }}</i>
+            <b v-if="eventsFor(day.key).length > 2">+{{ eventsFor(day.key).length - 2 }}</b>
+          </span>
+        </button>
+      </div>
+    </section>
+
+    <section class="agenda">
+      <div class="section-heading">
+        <div><p class="eyebrow">SELECTED DAY</p><h2>{{ selectedDateLabel }}</h2></div>
+        <button type="button" class="small-add" @click="openComposer(selectedDate)">＋</button>
+      </div>
+      <div v-if="selectedHoliday" class="holiday-banner">🇹🇼 {{ selectedHoliday }} · 政府機關放假日</div>
+      <div v-if="selectedEvents.length" class="event-list">
+        <article v-for="event in selectedEvents" :key="event.id" class="event-row" :class="event.kind" :style="eventRowStyle(event.kind, event.ownerId)">
+          <div class="event-mark" />
+          <div class="event-detail"><p>{{ event.title }}</p><span>{{ kindLabel(event.kind) }} · {{ eventDateText(event) }} · {{ event.allDay ? '全天' : event.time }}</span></div>
+          <button type="button" class="delete" :aria-label="`刪除 ${event.title}`" @click="deleteConfirmId = event.id">×</button>
+        </article>
+      </div>
+      <button v-else class="empty-day" type="button" @click="openComposer(selectedDate)">這天還沒有安排，點此新增 ✦</button>
+    </section>
+
+    <p class="local-note">行程會同步儲存在你們共同的日曆中。</p>
+    </template>
+
+    <section v-if="activeTab === 'settings'" class="settings-page">
+      <form class="settings-card" @submit.prevent="saveProfile">
+        <p class="eyebrow">SETTINGS</p><h2>我的設定</h2>
+        <p class="profile-copy">名稱、生日與顏色會顯示在你的個人行程上。</p>
+        <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
+        <button class="invite-from-settings" type="button" @click="openInvite">邀請對方加入</button>
+        <button class="logout-from-settings" type="button" @click="logoutConfirm = true">登出目前帳號</button>
+        <button class="save" type="submit">儲存設定</button>
+      </form>
+    </section>
+    </div>
+    </Transition>
+
+    <nav class="bottom-tabs" aria-label="主要導覽">
+      <button :class="{ active: activeTab === 'home' }" type="button" @click="requestTab('home')">
+        <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z" /></svg></span>首頁
+      </button>
+      <button :class="{ active: activeTab === 'anniversaries' }" type="button" @click="requestTab('anniversaries')">
+        <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8Z" /></svg></span>紀念日
+      </button>
+      <button :class="{ active: activeTab === 'settings' }" type="button" @click="requestTab('settings')">
+        <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.2 4a7.9 7.9 0 0 0-.1-1.1l2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.5 3h-4l-.3 2.8a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6a7.9 7.9 0 0 0 0 2.2l-2 1.6 2 3.4 2.4-1a8 8 0 0 0 1.9 1.1l.3 2.8h4l.3-2.8a8 8 0 0 0 1.9-1.1l2.4 1 2-3.4-2-1.6c.1-.4.1-.7.1-1.1Z" /></svg></span>設定
+      </button>
+    </nav>
+    </template>
+
+    <div v-if="composerOpen" class="modal-backdrop" @click.self="composerOpen = false">
+      <form class="composer" @submit.prevent="saveEvent">
+        <div class="composer-heading"><div><p class="eyebrow">NEW PLAN</p><h2>新增一個約定</h2></div><button type="button" @click="composerOpen = false">×</button></div>
+        <label>名稱<input v-model.trim="draft.title" required maxlength="60" placeholder="例如：週末約會" /></label>
+        <div class="field-row"><label>開始日期<input v-model="draft.date" required type="date" /></label><label>結束日期<input v-model="draft.endDate" :min="draft.date" required type="date" /></label></div>
+        <label>時間<input v-model="draft.time" :disabled="draft.allDay" type="time" /></label>
+        <label>類型<select v-model="draft.kind"><option value="together">一起</option><option value="mine">{{ profile.mineName }}的行程</option><option value="partner">{{ profile.partnerName }}的行程</option><option value="anniversary">紀念日</option><option value="vacation">休假</option><option value="work">上班</option></select></label>
+        <label class="check"><input v-model="draft.allDay" type="checkbox" /> 全天行程</label>
+        <button class="save" type="submit">儲存行程</button>
+      </form>
+    </div>
+
+    <div v-if="profileOpen && !profileConfigured" class="modal-backdrop">
+      <form class="composer profile-form" @submit.prevent="saveProfile">
+        <div class="composer-heading"><div><p class="eyebrow">YOUR PAIR</p><h2>{{ profileConfigured ? '設定名稱及顏色' : '先完成個人設定' }}</h2></div><button v-if="profileConfigured" type="button" @click="saveProfile">×</button></div>
+        <p class="profile-copy">請先輸入你的名稱、生日並選擇顏色</p>
+        <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
+        <button v-if="calendarId" class="invite-from-settings" type="button" @click="profileOpen = false; openInvite()">邀請對方加入</button>
+        <button v-if="profileConfigured" class="logout-from-settings" type="button" @click="profileOpen = false; logoutConfirm = true">登出目前帳號</button>
+        <button class="save" type="submit">儲存設定</button>
+      </form>
+    </div>
+
+    <div v-if="inviteOpen" class="modal-backdrop" @click.self="inviteOpen = false">
+      <section class="composer invite-modal">
+        <div class="composer-heading"><div><p class="eyebrow">SHARE WITH YOUR PARTNER</p><h2>邀請對方加入</h2></div><button type="button" @click="inviteOpen = false">×</button></div>
+        <p class="profile-copy">請把這組邀請碼傳給對方。對方登入自己的 Google 帳號後，在配對畫面輸入即可。</p>
+        <div class="invite-result"><span>邀請碼</span><strong>{{ activeInviteCode }}</strong><button type="button" @click="copyInviteCode">複製</button></div>
+      </section>
+    </div>
+
+    <div v-if="logoutConfirm" class="modal-backdrop" @click.self="logoutConfirm = false">
+      <section class="composer confirm-modal">
+        <p class="eyebrow">SIGN OUT</p><br>
+        <p class="profile-copy">登出後需要再次使用 Google 帳號登入才能查看行程。</p>
+        <div class="confirm-actions"><button type="button" @click="logoutConfirm = false">取消</button><button class="confirm-logout" type="button" @click="logout">確認登出</button></div>
+      </section>
+    </div>
+
+    <div v-if="deleteConfirmId" class="modal-backdrop" @click.self="deleteConfirmId = ''">
+      <section class="composer confirm-modal">
+        <p class="eyebrow">DELETE EVENT</p><h2>刪除這個行程？</h2>
+        <div class="confirm-actions"><button type="button" @click="deleteConfirmId = ''">取消</button><button class="confirm-logout" type="button" @click="confirmRemoveEvent">確認刪除</button></div>
+      </section>
+    </div>
+
+    <div v-if="unsavedProfileConfirm" class="modal-backdrop" @click.self="unsavedProfileConfirm = false">
+      <section class="composer confirm-modal">
+        <p class="eyebrow">UNSAVED CHANGES</p><h2>設定尚未儲存</h2>
+        <p class="profile-copy">你修改的名稱或顏色還沒有同步到日曆。</p>
+        <div class="confirm-actions three-actions"><button type="button" @click="unsavedProfileConfirm = false">繼續編輯</button><button type="button" @click="discardProfileAndSwitchTab">不儲存</button><button class="confirm-logout" type="button" @click="saveProfileAndSwitchTab">儲存</button></div>
+      </section>
+    </div>
+  </main>
+</template>
+
+<script setup lang="ts">
+import { taiwanHolidayLabel, taiwanHolidayName } from '@/data/taiwanHolidays'
+import { auth, db, googleLogin, logout as firebaseLogout } from '@/firebase'
+import { getRedirectResult, onAuthStateChanged, type User } from 'firebase/auth'
+import { arrayUnion, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore'
+
+type EventKind = 'together' | 'mine' | 'partner' | 'anniversary' | 'vacation' | 'work'
+interface CoupleEvent { id: string; title: string; date: string; endDate?: string; time: string; allDay: boolean; kind: EventKind; ownerId?: string; recurring?: 'yearly' }
+
+const weekdays = ['日', '一', '二', '三', '四', '五', '六']
+const showBackButton = import.meta.env.DEV
+const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+const todayKey = dateKey(new Date())
+const selectedDate = ref(todayKey)
+const displayedMonth = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
+const composerOpen = ref(false)
+const profileOpen = ref(false)
+const profileConfigured = ref(false)
+const calendarId = ref('')
+const pairingReady = ref(false)
+const createdInviteCode = ref('')
+const activeInviteCode = ref('')
+const inviteOpen = ref(false)
+const logoutConfirm = ref(false)
+const deleteConfirmId = ref('')
+const activeTab = ref<'home' | 'anniversaries' | 'settings'>('home')
+type Tab = typeof activeTab.value
+const pendingTab = ref<Tab | null>(null)
+const unsavedProfileConfirm = ref(false)
+const joinCode = ref('')
+const pairingError = ref('')
+const authReady = ref(false)
+const user = ref<User | null>(null)
+const authError = ref('')
+const authSubmitting = ref(false)
+let stopCalendarSync: (() => void) | undefined
+let stopProfileSync: (() => void) | undefined
+let stopAuthListener: (() => void) | undefined
+let activeCalendarId = ''
+let applyingRemoteData = false
+const calendarReady = ref(false)
+interface CoupleProfile { mineName: string; birthday: string; partnerName: string; mineColor: string; partnerColor: string; togetherColor: string }
+const defaultProfile = (): CoupleProfile => ({ mineName: '', birthday: '', partnerName: '對方', mineColor: '#60a5fa', partnerColor: '#a78bfa', togetherColor: '#fdba74' })
+const profile = reactive(defaultProfile())
+const savedProfile = ref({ mineName: '', birthday: '', mineColor: profile.mineColor })
+const profileHasUnsavedChanges = computed(() => profile.mineName !== savedProfile.value.mineName || profile.birthday !== savedProfile.value.birthday || profile.mineColor !== savedProfile.value.mineColor)
+const freshDraft = (date = todayKey, kind: EventKind = 'together'): Omit<CoupleEvent, 'id'> => ({ title: '', date, endDate: date, time: '19:00', allDay: false, kind })
+const draft = reactive(freshDraft())
+
+const events = ref<CoupleEvent[]>([])
+const members = ref<Record<string, { name: string; color: string }>>({})
+watch(events, () => { if (calendarReady.value && !applyingRemoteData) void saveCalendar() }, { deep: true })
+
+const monthLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'long' }).format(displayedMonth.value))
+const calendarDays = computed(() => {
+  const first = new Date(displayedMonth.value.getFullYear(), displayedMonth.value.getMonth(), 1)
+  const start = new Date(first); start.setDate(first.getDate() - first.getDay())
+  return Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(start); date.setDate(start.getDate() + index)
+    return { key: dateKey(date), day: date.getDate(), inMonth: date.getMonth() === displayedMonth.value.getMonth() }
+  })
+})
+const selectedEvents = computed(() => eventsFor(selectedDate.value).sort((a, b) => a.allDay === b.allDay ? a.time.localeCompare(b.time) : a.allDay ? -1 : 1))
+const selectedDateLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date(`${selectedDate.value}T12:00:00`)))
+const selectedHoliday = computed(() => taiwanHolidayName(selectedDate.value))
+function nextOccurrenceDate(event: CoupleEvent) {
+  if (event.recurring !== 'yearly') return event.date
+  const year = Number(todayKey.slice(0, 4))
+  const thisYear = `${year}-${event.date.slice(5)}`
+  return thisYear >= todayKey ? thisYear : `${year + 1}-${event.date.slice(5)}`
+}
+const nextAnniversary = computed(() => events.value.filter(event => event.kind === 'anniversary').sort((a, b) => nextOccurrenceDate(a).localeCompare(nextOccurrenceDate(b)))[0])
+const anniversaries = computed(() => events.value.filter(event => event.kind === 'anniversary').sort((a, b) => a.date.localeCompare(b.date)))
+
+function eventsFor(key: string) { return events.value.filter(event => event.recurring === 'yearly' ? key.slice(5) === event.date.slice(5) : key >= event.date && key <= (event.endDate ?? event.date)) }
+function holidayFor(key: string) { return taiwanHolidayName(key) }
+function holidayLabelFor(key: string) { return taiwanHolidayLabel(key) }
+function moveMonth(amount: number) { displayedMonth.value = new Date(displayedMonth.value.getFullYear(), displayedMonth.value.getMonth() + amount, 1) }
+function daysUntil(key: string) { return Math.ceil((new Date(`${key}T00:00:00`).getTime() - new Date(`${todayKey}T00:00:00`).getTime()) / 86400000) }
+function daysUntilEvent(event: CoupleEvent) { return daysUntil(nextOccurrenceDate(event)) }
+function partnerName() { return Object.entries(members.value).find(([id]) => id !== user.value?.uid)?.[1].name ?? '對方' }
+function kindLabel(kind: EventKind) { return ({ together: '一起', mine: `${profile.mineName}的行程`, partner: `${partnerName()}的行程`, anniversary: '紀念日', vacation: '休假', work: '上班' })[kind] }
+function eventColor(kind: EventKind, ownerId?: string) {
+  if (kind === 'together') return profile.togetherColor
+  if (kind === 'anniversary') return '#737373'
+  return members.value[ownerId ?? user.value?.uid ?? '']?.color ?? profile.mineColor
+}
+function eventStyle(kind: EventKind, ownerId?: string) { const color = eventColor(kind, ownerId); return { backgroundColor: `${color}40`, color } }
+function eventBarStyle(event: CoupleEvent, key: string) {
+  const start = event.recurring === 'yearly' ? key : event.date
+  const end = event.recurring === 'yearly' ? key : event.endDate ?? event.date
+  const weekday = new Date(`${key}T12:00:00`).getDay()
+  const begins = key === start || weekday === 0
+  const ends = key === end || weekday === 6
+  return { ...eventStyle(event.kind, event.ownerId), borderRadius: `${begins ? '3px' : '0'} ${ends ? '3px' : '0'} ${ends ? '3px' : '0'} ${begins ? '3px' : '0'}`, marginLeft: begins ? '0' : '-1px', marginRight: ends ? '0' : '-1px' }
+}
+function eventDateText(event: CoupleEvent) {
+  if (event.recurring === 'yearly') return `${event.date.slice(5).replace('-', '/')} 每年`
+  const end = event.endDate ?? event.date
+  return end === event.date ? event.date.slice(5).replace('-', '/') : `${event.date.slice(5).replace('-', '/')}–${end.slice(5).replace('-', '/')}`
+}
+function eventRowStyle(kind: EventKind, ownerId?: string) { return { '--event-color': eventColor(kind, ownerId) } }
+function birthdayEvent(): CoupleEvent | null {
+  if (!user.value || !profile.mineName.trim() || !profile.birthday) return null
+  return { id: `birthday-${user.value.uid}`, title: `${profile.mineName}生日`, date: profile.birthday, endDate: profile.birthday, time: '00:00', allDay: true, kind: 'anniversary', ownerId: user.value.uid, recurring: 'yearly' }
+}
+function syncBirthdayEvent() {
+  const birthday = birthdayEvent()
+  if (!birthday || !calendarId.value) return false
+  const existingIndex = events.value.findIndex(event => event.id === birthday.id)
+  if (existingIndex === -1) { events.value.push(birthday); return true }
+  if (JSON.stringify(events.value[existingIndex]) !== JSON.stringify(birthday)) { events.value.splice(existingIndex, 1, birthday); return true }
+  return false
+}
+async function saveProfile() {
+  if (!profile.mineName.trim() || !profile.birthday) return
+  profileConfigured.value = true
+  profileOpen.value = false
+  if (!user.value) return
+  const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor }
+  await setDoc(doc(db, 'coupleProfiles', user.value.uid), { profile: own, updatedAt: serverTimestamp() }, { merge: true })
+  if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, updatedAt: serverTimestamp() }, { merge: true })
+  syncBirthdayEvent()
+  savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color }
+}
+function requestTab(tab: Tab) {
+  if (tab === activeTab.value) return
+  if (activeTab.value === 'settings' && profileHasUnsavedChanges.value) {
+    pendingTab.value = tab
+    unsavedProfileConfirm.value = true
+    return
+  }
+  activeTab.value = tab
+}
+function discardProfileAndSwitchTab() {
+  profile.mineName = savedProfile.value.mineName
+  profile.birthday = savedProfile.value.birthday
+  profile.mineColor = savedProfile.value.mineColor
+  if (pendingTab.value) activeTab.value = pendingTab.value
+  pendingTab.value = null
+  unsavedProfileConfirm.value = false
+}
+async function saveProfileAndSwitchTab() {
+  if (!profile.mineName.trim() || !profile.birthday) return
+  await saveProfile()
+  if (pendingTab.value) activeTab.value = pendingTab.value
+  pendingTab.value = null
+  unsavedProfileConfirm.value = false
+}
+function openComposer(date: string, kind: EventKind = 'together') { Object.assign(draft, freshDraft(date, kind)); composerOpen.value = true }
+function saveEvent() {
+  if (draft.endDate < draft.date) draft.endDate = draft.date
+  events.value.push({ ...draft, id: crypto.randomUUID(), ownerId: draft.kind === 'together' || draft.kind === 'anniversary' ? undefined : user.value?.uid })
+  selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); composerOpen.value = false
+}
+function removeEvent(id: string) { events.value = events.value.filter(event => event.id !== id) }
+function confirmRemoveEvent() { if (deleteConfirmId.value) removeEvent(deleteConfirmId.value); deleteConfirmId.value = '' }
+
+function calendarDoc() { return calendarId.value ? doc(db, 'coupleCalendars', calendarId.value) : null }
+async function saveCalendar() {
+  const target = calendarDoc()
+  if (!target) return
+  await setDoc(target, { events: events.value, updatedAt: serverTimestamp() }, { merge: true })
+}
+async function signInWithGoogle() {
+  authError.value = ''; authSubmitting.value = true
+  try {
+    const result = await googleLogin()
+    console.info('[Couple Calendar] Google sign-in request completed:', result ? 'popup succeeded' : 'redirect started')
+  }
+  catch (error: any) {
+    const code = error?.code as string
+    console.error('[Couple Calendar] Google sign-in failed:', error)
+    authError.value = code === 'auth/unauthorized-domain'
+      ? '此網站網域尚未加入 Firebase 的 Authorized domains。'
+      : code === 'auth/popup-blocked'
+        ? '瀏覽器封鎖了登入視窗，請允許此網站開啟彈出式視窗後再試。'
+        : `Google 登入失敗（${code || '未知錯誤'}）：${error?.message || '請確認 Firebase 已啟用 Google 登入。'}`
+  } finally { authSubmitting.value = false }
+}
+async function logout() { logoutConfirm.value = false; await firebaseLogout() }
+
+function randomInviteCode() {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  return Array.from({ length: 6 }, () => letters[Math.floor(Math.random() * letters.length)]).join('')
+}
+async function createCalendar() {
+  if (!user.value) return
+  pairingError.value = ''
+  const id = crypto.randomUUID()
+  const code = randomInviteCode()
+  const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor }
+  const birthday = birthdayEvent()
+  try {
+    await setDoc(doc(db, 'coupleCalendars', id), { memberIds: [user.value.uid], members: { [user.value.uid]: own }, inviteCode: code, events: birthday ? [birthday] : [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+    await setDoc(doc(db, 'coupleInvites', code), { calendarId: id, ownerId: user.value.uid, createdAt: serverTimestamp() })
+    await setDoc(doc(db, 'coupleProfiles', user.value.uid), { calendarId: id, profile: own, updatedAt: serverTimestamp() }, { merge: true })
+    createdInviteCode.value = code
+    activeInviteCode.value = code
+  } catch (error) { pairingError.value = '無法建立共享日曆，請確認 Firestore Rules 已更新並發布。' }
+}
+async function joinCalendar() {
+  if (!user.value || !joinCode.value) return
+  pairingError.value = ''
+  const code = joinCode.value.replace(/\s/g, '').toUpperCase()
+  try {
+    const invite = await getDoc(doc(db, 'coupleInvites', code))
+    const targetId = invite.data()?.calendarId as string | undefined
+    if (!targetId) { pairingError.value = '找不到此邀請碼，請再確認一次。'; return }
+    const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor }
+    const birthday = birthdayEvent()
+    const calendarUpdate: Record<string, unknown> = { memberIds: arrayUnion(user.value.uid), members: { [user.value.uid]: own }, updatedAt: serverTimestamp() }
+    if (birthday) calendarUpdate.events = arrayUnion(birthday)
+    await setDoc(doc(db, 'coupleCalendars', targetId), calendarUpdate, { merge: true })
+    await setDoc(doc(db, 'coupleProfiles', user.value.uid), { calendarId: targetId, profile: own, updatedAt: serverTimestamp() }, { merge: true })
+  } catch (error) { pairingError.value = '加入失敗，請確認邀請碼與 Firestore Rules。' }
+}
+async function copyInviteCode() {
+  try { await navigator.clipboard.writeText(createdInviteCode.value) }
+  catch { pairingError.value = '無法自動複製，請手動複製邀請碼。' }
+}
+async function openInvite() {
+  if (!user.value || !calendarId.value) return
+  pairingError.value = ''
+  try {
+    if (!activeInviteCode.value) {
+      const code = randomInviteCode()
+      await setDoc(doc(db, 'coupleInvites', code), { calendarId: calendarId.value, ownerId: user.value.uid, createdAt: serverTimestamp() })
+      await setDoc(doc(db, 'coupleCalendars', calendarId.value), { inviteCode: code, updatedAt: serverTimestamp() }, { merge: true })
+      activeInviteCode.value = code
+    }
+    inviteOpen.value = true
+  } catch { pairingError.value = '無法建立邀請碼，請確認 Firestore Rules 已發布。' }
+}
+function startCalendarSync(id: string) {
+  if (activeCalendarId === id) return
+  stopCalendarSync?.(); activeCalendarId = id; calendarReady.value = false
+  stopCalendarSync = onSnapshot(doc(db, 'coupleCalendars', id), snapshot => {
+    applyingRemoteData = true
+    const data = snapshot.data() as { events?: CoupleEvent[]; members?: Record<string, { name: string; color: string }>; inviteCode?: string } | undefined
+    events.value = data?.events ?? []
+    members.value = data?.members ?? {}
+    activeInviteCode.value = data?.inviteCode ?? ''
+    const birthdayChanged = syncBirthdayEvent()
+    calendarReady.value = true
+    nextTick(() => { applyingRemoteData = false; if (birthdayChanged) void saveCalendar() })
+  }, () => { pairingError.value = '讀取共享日曆失敗，請確認 Firestore Rules 已發布。' })
+}
+
+onMounted(() => {
+  getRedirectResult(auth).catch(error => {
+    console.error('[Couple Calendar] Google redirect sign-in failed:', error)
+    authError.value = error?.code === 'auth/unauthorized-domain' ? '此網站網域尚未加入 Firebase 的 Authorized domains。' : `Google 登入失敗（${error?.code || '未知錯誤'}）。`
+  })
+  stopAuthListener = onAuthStateChanged(auth, currentUser => {
+    console.info('[Couple Calendar] Firebase auth state:', currentUser?.isAnonymous ? 'anonymous' : currentUser?.uid ?? 'signed out')
+    const signedInUser = currentUser?.isAnonymous ? null : currentUser
+    stopCalendarSync?.(); stopProfileSync?.(); activeCalendarId = ''; calendarReady.value = false; calendarId.value = ''; pairingReady.value = false; user.value = signedInUser; authReady.value = true
+    if (!signedInUser) return
+    stopProfileSync = onSnapshot(doc(db, 'coupleProfiles', signedInUser.uid), snapshot => {
+      applyingRemoteData = true
+      const data = snapshot.data() as { profile?: { name?: string; birthday?: string; color?: string }; calendarId?: string } | undefined
+      Object.assign(profile, defaultProfile(), data?.profile ? { mineName: data.profile.name ?? '', birthday: data.profile.birthday ?? '', mineColor: data.profile.color ?? profile.mineColor } : {})
+      savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor }
+      profileConfigured.value = Boolean(data?.profile?.name?.trim() && data?.profile?.birthday)
+      profileOpen.value = !profileConfigured.value
+      calendarId.value = data?.calendarId ?? ''
+      pairingReady.value = true
+      if (calendarId.value) startCalendarSync(calendarId.value)
+      nextTick(() => { applyingRemoteData = false })
+    })
+  })
+})
+onUnmounted(() => { stopCalendarSync?.(); stopProfileSync?.(); stopAuthListener?.() })
+</script>
+
+<style scoped lang="scss">
+$ink: #171717;
+$muted: #737373;
+$line: #e5e5e5;
+$surface: #fff;
+
+.auth-page {
+  @apply grid min-h-screen place-items-center;
+  padding:24px;
+  background:#f5f5f5;
+}
+.auth-card {
+  width:min(100%,400px);
+  padding:30px;
+  border:1px solid #e5e5e5;
+  border-radius:24px;
+  background:#fff;
+  box-shadow:0 16px 40px #00000010
+}
+.auth-card h1 {
+  margin:0;
+  font-size:30px;
+  letter-spacing:-.05em
+}
+.auth-card>p:not(.eyebrow):not(.auth-error) {
+  margin:10px 0 24px;
+  color:#737373;
+  font-size:14px;
+  line-height:1.6
+}
+.google-login {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:100%;
+  gap:11px;
+  padding:12px;
+  border:1px solid #d4d4d4;
+  border-radius:12px;
+  background:#fff;
+  color:#262626;
+  cursor:pointer;
+  font-size:15px;
+  font-weight:800
+}
+.google-login:disabled {
+  opacity:.6
+}
+.google-login span {
+  display:grid;
+  width:22px;
+  height:22px;
+  border-radius:50%;
+  place-items:center;
+  background:#fff;
+  color:#4285f4;
+  font-weight:900
+}
+.auth-error {
+  margin:0 0 12px!important;
+  color:#b91c1c!important;
+  font-size:12px!important
+}
+.calendar-app {
+  min-height:100vh;
+  padding:24px max(12px,calc((100% - 680px)/2));
+  background:radial-gradient(circle at top right,#ffe3ee,transparent 31rem),#fff9fa;
+  color:#3f2731;
+  font-family:ui-rounded,"SF Pro Rounded","Noto Sans TC",sans-serif
+}
+.topbar,.month-heading,.section-heading,.composer-heading {
+  @apply flex items-center justify-between;
+}
+.topbar {
+  margin-bottom:24px
+}
+.back,.add-button,.small-add,.month-heading button,.composer-heading button {
+  border:0;
+  cursor:pointer
+}
+.back {
+  width:40px;
+  height:40px;
+  border-radius:50%;
+  background:#fff;
+  color:#9f526c;
+  font-size:22px;
+  line-height:40px;
+  text-align:center;
+  text-decoration:none
+}
+.topbar>div {
+  flex:1;
+  margin-left:14px
+}
+.eyebrow {
+  margin:0 0 5px;
+  color:#c47790;
+  font-size:10px;
+  font-weight:800;
+  letter-spacing:.14em
+}
+.topbar h1,.hero-card h2,.calendar-card h2,.agenda h2,.composer h2 {
+  margin:0;
+  letter-spacing:-.04em
+}
+.topbar h1 {
+  font-size:24px
+}
+.topbar h1 span {
+  color:#ec4899
+}
+.add-button {
+  border-radius:15px;
+  background:#ec4899;
+  color:#fff;
+  font-weight:800;
+  padding:12px 15px
+}
+.hero-card {
+  margin-bottom:18px;
+  padding:25px;
+  border-radius:28px;
+  background:linear-gradient(135deg,#ee5a95,#f58bb5);
+  box-shadow:0 14px 32px #ec489950;
+  color:#fff
+}
+.hero-card .eyebrow {
+  color:#ffe1ec
+}
+.hero-card h2 {
+  font-size:25px
+}
+.countdown {
+  margin:8px 0 20px;
+  font-size:18px;
+  font-weight:700
+}
+.empty-copy {
+  margin:8px 0 20px;
+  line-height:1.6
+}
+.text-button {
+  border:0;
+  border-radius:12px;
+  background:#ffffff29;
+  color:#fff;
+  cursor:pointer;
+  font-weight:800;
+  padding:9px 12px
+}
+.calendar-card,.agenda {
+  margin-bottom:18px;
+  padding:20px;
+  border:1px solid #f8e8ed;
+  border-radius:25px;
+  background:#fff;
+  box-shadow:0 10px 28px #7b3b5010
+}
+.month-heading h2,.agenda h2 {
+  font-size:18px
+}
+.month-heading button {
+  width:34px;
+  height:34px;
+  border-radius:50%;
+  background:#fff3f7;
+  color:#ce547d;
+  font-size:26px;
+  line-height:28px
+}
+.weekdays,.days-grid {
+  display:grid;
+  grid-template-columns:repeat(7,1fr)
+}
+.weekdays {
+  margin:19px 0 7px;
+  color:#bc8798;
+  font-size:11px;
+  text-align:center
+}
+.day-cell {
+  position:relative;
+  height:53px;
+  padding:5px 1px;
+  border:0;
+  border-radius:13px;
+  background:none;
+  color:#4b3540;
+  cursor:pointer
+}
+.day-cell.selected {
+  background:#fff0f5;
+  color:#d83770
+}
+.day-cell.today .date-number {
+  display:inline-grid;
+  width:24px;
+  height:24px;
+  border-radius:50%;
+  place-items:center;
+  background:#ec4899;
+  color:#fff
+}
+.day-cell.muted {
+  color:#d9c7ce
+}
+.day-cell.holiday:not(.today) {
+  color:#d84271
+}
+.date-number {
+  font-size:13px;
+  font-weight:700
+}
+.holiday-name {
+  margin-left:2px;
+  color:#df3d70;
+  font-size:8px;
+  font-weight:900
+}
+.dots {
+  position:absolute;
+  right:0;
+  bottom:6px;
+  left:0;
+  display:flex;
+  justify-content:center;
+  gap:3px
+}
+.dots i {
+  width:4px;
+  height:4px;
+  border-radius:50%
+}
+.dots .together,.event-row.together .event-mark {
+  background:#ec4899
+}
+.dots .mine,.event-row.mine .event-mark {
+  background:#7c77d6
+}
+.dots .partner,.event-row.partner .event-mark {
+  background:#4fb59f
+}
+.dots .anniversary,.event-row.anniversary .event-mark {
+  background:#f4ad3d
+}
+.dots .vacation,.event-row.vacation .event-mark {
+  background:#31a8a1
+}
+.dots .work,.event-row.work .event-mark {
+  background:#52667c
+}
+.section-heading {
+  margin-bottom:14px
+}
+.small-add {
+  width:34px;
+  height:34px;
+  border-radius:50%;
+  background:#fff0f5;
+  color:#df3c77;
+  font-size:23px
+}
+.holiday-banner {
+  margin:-3px 0 12px;
+  padding:10px 12px;
+  border:1px solid #ffd7e3;
+  border-radius:13px;
+  background:#fff3f6;
+  color:#c34d72;
+  font-size:12px;
+  font-weight:700
+}
+.event-list {
+  display:grid;
+  gap:10px
+}
+.event-row {
+  display:flex;
+  align-items:center;
+  padding:12px;
+  border-radius:16px;
+  background:#fffbfc
+}
+.event-mark {
+  width:5px;
+  height:34px;
+  margin-right:11px;
+  border-radius:8px
+}
+.event-detail {
+  flex:1
+}
+.event-detail p {
+  margin:0 0 4px;
+  font-size:14px;
+  font-weight:800
+}
+.event-detail span {
+  color:#9c7884;
+  font-size:12px
+}
+.delete {
+  border:0;
+  background:transparent;
+  color:#c7a9b2;
+  cursor:pointer;
+  font-size:22px
+}
+.empty-day {
+  width:100%;
+  padding:18px;
+  border:1px dashed #efbed0;
+  border-radius:15px;
+  background:#fff7fa;
+  color:#bd6a86;
+  cursor:pointer
+}
+.local-note {
+  width:90%;
+  margin:0 auto;
+  color:#a68b95;
+  font-size:11px;
+  line-height:1.6;
+  text-align:center
+}
+.modal-backdrop {
+  position:fixed;
+  z-index:10;
+  inset:0;
+  display:flex;
+  align-items:end;
+  justify-content:center;
+  background:#31132166;
+  animation:modal-fade-in .18s ease-out both
+}
+.composer {
+  width:100%;
+  max-width:680px;
+  padding:25px 24px 34px;
+  border-radius:28px 28px 0 0;
+  background:#fff;
+  animation:modal-sheet-in .22s cubic-bezier(.22,.8,.28,1) both
+}
+.composer-heading {
+  margin-bottom:22px
+}
+.composer-heading button {
+  width:34px;
+  height:34px;
+  border-radius:50%;
+  background:#fff0f5;
+  color:#bd617d;
+  font-size:23px
+}
+.composer label {
+  display:grid;
+  gap:7px;
+  margin:0 0 15px;
+  color:#755562;
+  font-size:12px;
+  font-weight:800
+}
+.composer input,.composer select {
+  width:100%;
+  padding:12px;
+  border:1px solid #f2dce4;
+  border-radius:11px;
+  background:#fff8fa;
+  color:#4d3340;
+  font:inherit;
+  font-size:15px
+}
+.field-row {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px
+}
+.composer .check {
+  display:flex;
+  align-items:center;
+  gap:8px
+}
+.composer .check input {
+  width:auto;
+  accent-color:#ec4899
+}
+.save {
+  width:100%;
+  padding:14px;
+  border:0;
+  border-radius:14px;
+  background:#ec4899;
+  color:#fff;
+  cursor:pointer;
+  font-size:15px;
+  font-weight:800
+}
+@media(min-width:640px) {
+  .calendar-app {
+    padding-top:42px
+  }
+  .topbar {
+    margin-bottom:30px
+  }
+  .calendar-card,.agenda {
+    padding:25px
+  }
+  .day-cell {
+    height:65px
+  }
+  .modal-backdrop {
+    align-items:center;
+    padding:25px
+  }
+  .composer {
+    border-radius:28px
+  }
+}
+.calendar-app {
+  background:radial-gradient(circle at top right,#e5e5e5,transparent 31rem),#fafafa;
+  color:#171717
+}
+.calendar-app button:not(:disabled) {
+  transition:transform .16s ease, background-color .16s ease, color .16s ease, box-shadow .16s ease, opacity .16s ease;
+}
+.calendar-app button:not(:disabled):active {
+  transform:scale(.96);
+}
+.back,.calendar-card,.agenda,.composer {
+  background:#fff
+}
+.back {
+  color:#404040;
+  box-shadow:0 4px 16px #00000012
+}
+.top-actions {
+  display:flex;
+  flex:none!important;
+  gap:8px;
+  margin-left:10px!important
+}
+.settings-button {
+  width:40px;
+  height:40px;
+  border:0;
+  border-radius:13px;
+  background:#f5f5f5;
+  color:#404040;
+  cursor:pointer;
+  font-size:17px
+}
+.eyebrow {
+  color:#737373
+}
+.topbar h1 span {
+  color:#171717
+}
+.add-button,.save {
+  background:#171717
+}
+.hero-card {
+  background:linear-gradient(135deg,#171717,#525252);
+  box-shadow:0 14px 32px #00000030
+}
+.hero-card .eyebrow {
+  color:#d4d4d4
+}
+.text-button {
+  background:#ffffff20
+}
+.calendar-card,.agenda {
+  border-color:#e5e5e5;
+  box-shadow:0 10px 28px #0000000c
+}
+.month-heading button,.small-add,.composer-heading button {
+  background:#f5f5f5;
+  color:#404040
+}
+.weekdays {
+  color:#737373
+}
+.weekdays span:first-child,.weekdays span:last-child {
+  color:#dc2626
+}
+.day-cell {
+  height:78px;
+  color:#262626;
+  overflow:hidden
+}
+.day-cell.selected {
+  background:#e5e5e5;
+  color:#171717
+}
+.day-cell.today .date-number {
+  width:24px;
+  margin-inline:auto;
+  background:#171717
+}
+.day-cell.muted {
+  color:#d4d4d4
+}
+.day-cell.holiday:not(.today) {
+  color:#171717
+}
+.date-number {
+  position:absolute;
+  top:6px;
+  right:0;
+  left:0;
+  display:grid;
+  height:24px;
+  align-items:center;
+  justify-content:center;
+  z-index:1
+}
+.holiday-name {
+  position:absolute;
+  top:34px;
+  right:0;
+  left:0;
+  overflow:hidden;
+  margin:0 auto;
+  color:#dc2626;
+  font-size:7px;
+  font-weight:700;
+  letter-spacing:-.04em;
+  line-height:1;
+  max-width:38px;
+  text-overflow:ellipsis;
+  white-space:nowrap
+}
+.day-cell.muted,
+.day-cell.muted.holiday:not(.today) {
+  color:#d4d4d4;
+
+  .holiday-name {
+    color:#d4d4d4;
+  }
+}
+.event-bars {
+  position:absolute;
+  top:49px;
+  right:1px;
+  left:1px;
+  display:grid;
+  gap:2px;
+  margin-top:0
+}
+.event-bars i {
+  display:block;
+  overflow:hidden;
+  border-radius:2px;
+  color:#1f2937;
+  font-size:9px;
+  font-style:normal;
+  font-weight:700;
+  line-height:14px;
+  padding:0 3px;
+  text-align:left;
+  text-overflow:ellipsis;
+  white-space:nowrap
+}
+.event-bars .mine {
+  background:#bfdbfe;
+  color:#1e3a8a
+}
+.event-bars .partner {
+  background:#ddd6fe;
+  color:#5b21b6
+}
+.event-bars .together {
+  background:#fed7aa;
+  color:#9a3412
+}
+.event-bars .anniversary {
+  background:#d4d4d4;
+  color:#262626
+}
+.event-bars .vacation {
+  background:#bfdbfe;
+  color:#1e3a8a
+}
+.event-bars .work {
+  background:#ddd6fe;
+  color:#5b21b6
+}
+.event-bars b {
+  color:#737373;
+  font-size:8px;
+  text-align:right
+}
+.dots .together,.event-row.together .event-mark {
+  background:#fb923c
+}
+.dots .mine,.event-row.mine .event-mark {
+  background:#3b82f6
+}
+.dots .partner,.event-row.partner .event-mark {
+  background:#8b5cf6
+}
+.dots .anniversary,.event-row.anniversary .event-mark {
+  background:#525252
+}
+.dots .vacation,.event-row.vacation .event-mark {
+  background:#3b82f6
+}
+.dots .work,.event-row.work .event-mark {
+  background:#8b5cf6
+}
+.event-row .event-mark {
+  background:var(--event-color)!important
+}
+.holiday-banner {
+  border-color:#d4d4d4;
+  background:#f5f5f5;
+  color:#404040
+}
+.event-row {
+  background:#fafafa
+}
+.event-detail span,.local-note {
+  color:#737373
+}
+.empty-day {
+  border-color:#a3a3a3;
+  background:#fafafa;
+  color:#525252
+}
+.composer input,.composer select {
+  border-color:#d4d4d4;
+  background:#fafafa;
+  color:#262626
+}
+.composer label {
+  color:#525252
+}
+.profile-copy {
+  margin:0 0 20px;
+  color:#737373;
+  font-size:13px
+}
+.profile-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) 64px;
+  gap:12px
+}
+.profile-row label {
+  min-width:0;
+}
+.profile-row input {
+  min-width:0;
+}
+.profile-form input[type=color] {
+  height:44px;
+  padding:4px
+}
+.composer .check input {
+  accent-color:#171717
+}
+@media(min-width:640px) {
+  .day-cell {
+    height:90px
+  }
+  .event-bars i {
+    font-size:10px;
+    line-height:16px
+  }
+}
+.invite-from-settings,.logout-from-settings {
+  width:100%;
+  margin:2px 0 14px;
+  padding:12px;
+  border:1px solid #171717;
+  border-radius:12px;
+  background:#fff;
+  color:#171717;
+  cursor:pointer;
+  font:inherit;
+  font-size:14px;
+  font-weight:800
+}
+.logout-from-settings {
+  border-color:#dc2626;
+  color:#b91c1c
+}
+.settings-page {
+  padding-bottom:82px
+}
+.settings-card {
+  padding:22px;
+  border:1px solid #e5e5e5;
+  border-radius:22px;
+  background:#fff;
+  box-shadow:0 10px 28px #0000000c
+}
+.settings-card h2 {
+  margin:0;
+  font-size:22px
+}
+.settings-card label {
+  display:grid;
+  gap:7px;
+  margin:0 0 15px;
+  color:#525252;
+  font-size:12px;
+  font-weight:800
+}
+.settings-card input {
+  width:100%;
+  padding:12px;
+  border:1px solid #d4d4d4;
+  border-radius:11px;
+  background:#fafafa;
+  color:#262626;
+  font:inherit;
+  font-size:15px
+}
+.settings-card input[type=color] {
+  width:44px;
+  min-width:44px;
+  height:44px;
+  padding:3px
+}
+.bottom-tabs {
+  position:fixed;
+  z-index:5;
+  right:0;
+  bottom:0;
+  left:0;
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  padding:8px max(20px,calc((100% - 680px)/2));
+  border-top:1px solid $line;
+  background:#ffffffed;
+  backdrop-filter:blur(12px);
+
+  button {
+    @apply grid;
+    gap:3px;
+    border:0;
+    background:transparent;
+    color:$muted;
+    cursor:pointer;
+    font:inherit;
+    font-size:11px;
+    font-weight:800;
+    padding:5px;
+
+    &.active {
+      border-radius:12px;
+      background:$line;
+      color:$ink;
+    }
+  }
+
+  .tab-icon {
+    display:grid;
+    width:20px;
+    height:20px;
+    place-items:center;
+    margin:auto;
+
+    svg {
+      width:19px;
+      height:19px;
+      fill:none;
+      stroke:currentColor;
+      stroke-linecap:round;
+      stroke-linejoin:round;
+      stroke-width:1.8;
+    }
+  }
+}
+.anniversary-page {
+  padding-bottom:82px
+}
+.tab-switch-enter-active,
+.tab-switch-leave-active {
+  transition:opacity .18s ease, transform .18s ease;
+}
+.tab-switch-enter-from {
+  opacity:0;
+  transform:translateY(6px);
+}
+.tab-switch-leave-to {
+  opacity:0;
+  transform:translateY(-3px);
+}
+@keyframes modal-fade-in {
+  from { opacity:0; }
+  to { opacity:1; }
+}
+@keyframes modal-sheet-in {
+  from { opacity:0; transform:translateY(18px) scale(.985); }
+  to { opacity:1; transform:translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after {
+    animation-duration:.01ms!important;
+    transition-duration:.01ms!important;
+  }
+}
+.confirm-modal {
+  max-width:390px
+}
+.confirm-modal h2 {
+  margin:0;
+  font-size:22px
+}
+.confirm-actions {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+  margin-top:22px
+}
+.confirm-actions.three-actions {
+  grid-template-columns:repeat(3,1fr);
+}
+.confirm-actions button {
+  padding:12px;
+  border:1px solid #d4d4d4;
+  border-radius:12px;
+  background:#fff;
+  color:#404040;
+  cursor:pointer;
+  font:inherit;
+  font-weight:800
+}
+.confirm-actions .confirm-logout {
+  border-color:#b91c1c;
+  background:#b91c1c;
+  color:#fff
+}
+.pairing-card {
+  margin:20px 0;
+  padding:26px;
+  border:1px solid #e5e5e5;
+  border-radius:24px;
+  background:#fff;
+  box-shadow:0 10px 28px #0000000c
+}
+.pairing-card h2 {
+  margin:0;
+  font-size:22px
+}
+.pairing-card>p:not(.eyebrow):not(.auth-error) {
+  color:#525252;
+  font-size:14px;
+  line-height:1.7
+}
+.invite-result {
+  display:grid;
+  grid-template-columns:1fr auto;
+  gap:5px 12px;
+  align-items:center;
+  padding:15px;
+  border-radius:15px;
+  background:#f5f5f5
+}
+.invite-result span {
+  color:#737373;
+  font-size:12px
+}
+.invite-result strong {
+  font-size:24px;
+  letter-spacing:.12em
+}
+.invite-result button {
+  grid-row:1/3;
+  grid-column:2;
+  border:0;
+  border-radius:10px;
+  background:#171717;
+  color:#fff;
+  cursor:pointer;
+  font:inherit;
+  font-size:12px;
+  font-weight:800;
+  padding:9px 11px
+}
+.join-form {
+  margin-top:24px;
+  padding-top:20px;
+  border-top:1px solid #e5e5e5;
+  color:#525252;
+  font-size:13px;
+  font-weight:700
+}
+.join-form div {
+  display:flex;
+  gap:8px;
+  margin-top:9px
+}
+.join-form input {
+  min-width:0;
+  flex:1;
+  padding:11px;
+  border:1px solid #d4d4d4;
+  border-radius:10px;
+  background:#fafafa;
+  font:inherit;
+  text-transform:uppercase
+}
+.join-form button {
+  border:0;
+  border-radius:10px;
+  background:#262626;
+  color:#fff;
+  cursor:pointer;
+  font:inherit;
+  font-weight:800;
+  padding:0 14px
+}
+.invite-modal {
+  max-width:420px
+}
+</style>
