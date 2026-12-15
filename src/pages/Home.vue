@@ -122,7 +122,7 @@ interface Feature {
 }
 
 const features: Feature[] = [
-  { name: '一起日曆', path: '/couple-calendar', desc: '情侶行程、紀念日與 D-day 倒數', emoji: '💗' },
+  { name: 'UsDay', path: '/couple-calendar', desc: '情侶行程、紀念日與行事曆', emoji: '💗' },
   { name: '位置模擬器', path: '/location-joystick', desc: 'Android 測試用選點、搖桿與路線移動', emoji: '🕹️' },
   { name: '計算機', path: '/calculator', desc: '流暢的擬態設計與鍵盤支援', emoji: '🧮' },
   { name: '象棋暗棋', path: '/banqi', desc: '翻棋、吃子與雙人同機對戰', emoji: '♟️' },
