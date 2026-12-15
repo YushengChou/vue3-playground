@@ -180,12 +180,16 @@ import { taiwanHolidayLabel, taiwanHolidayName } from '@/data/taiwanHolidays'
 import { auth, db, googleLogin, logout as firebaseLogout } from '@/firebase'
 import { onAuthStateChanged, type User } from 'firebase/auth'
 import { arrayUnion, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore'
+import { onBeforeRouteLeave } from 'vue-router'
 
 type EventKind = 'together' | 'mine' | 'partner' | 'anniversary' | 'vacation' | 'work'
 interface CoupleEvent { id: string; title: string; date: string; endDate?: string; time: string; allDay: boolean; kind: EventKind; ownerId?: string; recurring?: 'yearly' }
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const showBackButton = import.meta.env.DEV
+onBeforeRouteLeave((to) => {
+  if (!showBackButton && to.path === '/') return false
+})
 const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const todayKey = dateKey(new Date())
 const selectedDate = ref(todayKey)
