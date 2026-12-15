@@ -176,7 +176,7 @@
 <script setup lang="ts">
 import { taiwanHolidayLabel, taiwanHolidayName } from '@/data/taiwanHolidays'
 import { auth, db, googleLogin, logout as firebaseLogout } from '@/firebase'
-import { getRedirectResult, onAuthStateChanged, type User } from 'firebase/auth'
+import { onAuthStateChanged, type User } from 'firebase/auth'
 import { arrayUnion, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore'
 
 type EventKind = 'together' | 'mine' | 'partner' | 'anniversary' | 'vacation' | 'work'
@@ -423,10 +423,6 @@ function startCalendarSync(id: string) {
 }
 
 onMounted(() => {
-  getRedirectResult(auth).catch(error => {
-    console.error('[Couple Calendar] Google redirect sign-in failed:', error)
-    authError.value = error?.code === 'auth/unauthorized-domain' ? '此網站網域尚未加入 Firebase 的 Authorized domains。' : `Google 登入失敗（${error?.code || '未知錯誤'}）。`
-  })
   stopAuthListener = onAuthStateChanged(auth, currentUser => {
     console.info('[Couple Calendar] Firebase auth state:', currentUser?.isAnonymous ? 'anonymous' : currentUser?.uid ?? 'signed out')
     const signedInUser = currentUser?.isAnonymous ? null : currentUser
