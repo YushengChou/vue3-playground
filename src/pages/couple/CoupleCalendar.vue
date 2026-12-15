@@ -324,7 +324,7 @@ async function saveProfileAndSwitchTab() {
 }
 function openComposer(date: string, kind: EventKind = 'together') { Object.assign(draft, freshDraft(date, kind)); composerOpen.value = true }
 function saveEvent() {
-  if (draft.endDate < draft.date) draft.endDate = draft.date
+  if (!draft.endDate || draft.endDate < draft.date) draft.endDate = draft.date
   events.value.push({ ...draft, id: crypto.randomUUID(), ownerId: draft.kind === 'together' || draft.kind === 'anniversary' ? undefined : user.value?.uid })
   selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); composerOpen.value = false
 }
