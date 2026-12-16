@@ -253,6 +253,7 @@ let stopAuthListener: (() => void) | undefined
 let activeCalendarId = ''
 let applyingRemoteData = false
 let calendarSaveTimer: ReturnType<typeof setTimeout> | undefined
+let calendarSaveWarningTimer: ReturnType<typeof setTimeout> | undefined
 let calendarSaveInFlight = false
 let calendarSaveQueued = false
 const calendarReady = ref(false)
@@ -379,12 +380,23 @@ function birthdayEvent(): CoupleEvent | null {
   if (!currentMemberId.value || !profile.mineName.trim() || !profile.birthday) return null
   return { id: `birthday-${currentMemberId.value}`, title: `${profile.mineName}生日`, date: profile.birthday, endDate: profile.birthday, time: '00:00', allDay: true, kind: 'anniversary', ownerId: currentMemberId.value, recurring: 'yearly' }
 }
+function isSameBirthdayEvent(existing: CoupleEvent, birthday: CoupleEvent) {
+  return existing.id === birthday.id
+    && existing.title === birthday.title
+    && existing.date === birthday.date
+    && (existing.endDate ?? existing.date) === birthday.date
+    && existing.time === birthday.time
+    && existing.allDay === birthday.allDay
+    && existing.kind === birthday.kind
+    && existing.ownerId === birthday.ownerId
+    && existing.recurring === birthday.recurring
+}
 function syncBirthdayEvent() {
   const birthday = birthdayEvent()
   if (!birthday || !calendarId.value) return false
   const existingIndex = events.value.findIndex(event => event.id === birthday.id)
   if (existingIndex === -1) { events.value.push(birthday); return true }
-  if (JSON.stringify(events.value[existingIndex]) !== JSON.stringify(birthday)) { events.value.splice(existingIndex, 1, birthday); return true }
+  if (!isSameBirthdayEvent(events.value[existingIndex], birthday)) { events.value.splice(existingIndex, 1, birthday); return true }
   return false
 }
 async function saveProfile() {
@@ -480,6 +492,9 @@ async function saveCalendar() {
   const target = calendarDoc()
   if (!target) return
   calendarSaveInFlight = true
+  calendarSaveWarningTimer = setTimeout(() => {
+    showSaveFailure({ code: 'deadline-exceeded' })
+  }, 12000)
   try {
     await setDoc(target, { events: events.value, updatedAt: serverTimestamp() }, { merge: true })
   } catch (error) {
@@ -487,6 +502,8 @@ async function saveCalendar() {
     pairingError.value = '行程暫時無法儲存，請稍後再試。'
     showSaveFailure(error)
   } finally {
+    if (calendarSaveWarningTimer) clearTimeout(calendarSaveWarningTimer)
+    calendarSaveWarningTimer = undefined
     calendarSaveInFlight = false
     if (calendarSaveQueued) {
       calendarSaveQueued = false
@@ -496,8 +513,10 @@ async function saveCalendar() {
 }
 function showSaveFailure(error: any) {
   saveFailureMessage.value = error?.code === 'resource-exhausted'
-    ? 'Firestore 今日同步額度已滿，這次變更尚未儲存。請在額度重置後再試；重新整理前，畫面上的變更仍暫時保留。'
-    : '目前無法連線儲存變更。請確認網路後再試；重新整理前，畫面上的變更仍暫時保留。'
+    ? 'Firestore 今日同步額度已滿，這次變更尚未同步。請在額度重置後重新儲存。'
+    : error?.code === 'deadline-exceeded'
+      ? '同步尚未完成，可能是網路或 Firebase 目前延遲。請稍後確認行程是否已出現；若沒有，請再儲存一次。'
+      : '目前無法連線儲存變更。請確認網路後再試。'
 }
 async function signInWithGoogle() {
   authError.value = ''; authSubmitting.value = true
@@ -635,7 +654,11 @@ function startCalendarSync(id: string) {
     const birthdayChanged = syncBirthdayEvent()
     calendarReady.value = true
     nextTick(() => { applyingRemoteData = false; if (birthdayChanged) requestCalendarSave() })
-  }, () => { pairingError.value = '讀取共享日曆失敗，請確認 Firestore Rules 已發布。' })
+  }, error => {
+    console.error('[Couple Calendar] Unable to read calendar:', error)
+    pairingError.value = '讀取共享日曆失敗，請確認 Firestore Rules 已發布。'
+    showSaveFailure(error)
+  })
 }
 
 onMounted(() => {
@@ -673,6 +696,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   if (calendarSaveTimer) clearTimeout(calendarSaveTimer)
+  if (calendarSaveWarningTimer) clearTimeout(calendarSaveWarningTimer)
   stopCalendarSync?.(); stopProfileSync?.(); stopAuthListener?.()
 })
 </script>
