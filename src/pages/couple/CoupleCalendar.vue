@@ -28,7 +28,7 @@
       <div>
         <h1>UsDay </h1>
       </div>
-      <div class="top-actions"><button class="add-button" type="button" @click="openComposer(selectedDate, activeTab === 'anniversaries' ? 'anniversary' : 'together')">＋ <span>新增</span></button></div>
+      <div class="top-actions"><button v-if="activeTab !== 'wishlist'" class="add-button" type="button" @click="openComposer(selectedDate, activeTab === 'anniversaries' ? 'anniversary' : 'together')">＋ <span>新增</span></button></div>
     </header>
 
     <section v-if="pairingReady && !calendarId" class="pairing-card">
@@ -56,7 +56,12 @@
 
     <section v-if="activeTab === 'anniversaries'" class="agenda anniversary-page">
       <div class="section-heading"><div><p class="eyebrow">MEMORIES</p><h2>紀念日</h2></div><button type="button" class="small-add" @click="openComposer(todayKey, 'anniversary')">＋</button></div>
-      <div v-if="anniversaries.length" class="event-list"><article v-for="event in anniversaries" :key="event.id" class="event-row anniversary"><div class="event-mark" /><div class="event-detail"><p>{{ event.title }}</p><span>{{ eventDateText(event) }} · 還有 {{ Math.max(daysUntilEvent(event), 0) }} 天</span></div><button type="button" class="delete" @click="deleteConfirmId = event.id">×</button></article></div>
+      <div v-if="anniversaries.length" class="event-list">
+        <article v-for="event in anniversaries" :key="event.id" class="event-row anniversary">
+          <div class="event-mark" /><div class="event-detail"><p>{{ event.title }}</p><span>{{ eventDateText(event) }} · 還有 {{ Math.max(daysUntilEvent(event), 0) }} 天</span></div>
+          <button type="button" class="delete" @click="deleteConfirmId = event.id">×</button>
+        </article>
+      </div>
       <button v-else class="empty-day" type="button" @click="openComposer(todayKey, 'anniversary')">還沒有紀念日，點此新增 ✦</button>
     </section>
 
@@ -108,20 +113,47 @@
 
     <section v-if="activeTab === 'settings'" class="settings-page">
       <form class="settings-card" @submit.prevent="saveProfile">
-        <p class="eyebrow">SETTINGS</p><h2>我的設定</h2>
-        <p class="profile-copy">名稱、生日與顏色會顯示在你的個人行程上。</p>
+        <p class="eyebrow">SETTINGS</p><h2>設定</h2>
+        <p class="profile-copy">名稱、生日與顏色會顯示在行程上。</p>
         <p v-if="profileSaveError" class="profile-save-error" role="alert">{{ profileSaveError }}</p>
-        <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
-        <section v-if="partnerMember" class="partner-settings">
-          <p>對方設定</p>
-          <div class="profile-row"><label>名稱<input :value="partnerMember.name" disabled /></label><label>生日<input :value="partnerMember.birthday ?? ''" disabled type="date" /></label><label>顏色<input :value="partnerMember.color" disabled type="color" /></label></div>
-        </section>
+        <div class="profile-row">
+          <label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label>
+          <label>生日<input v-model="profile.birthday" required type="date" /></label>
+          <label>顏色<input v-model="profile.mineColor" type="color" /></label>
+        </div>
+        <div v-if="partnerMember" class="profile-row">
+          <label>名稱<input :value="partnerMember.name" disabled /></label>
+          <label>生日<input :value="partnerMember.birthday ?? ''" disabled type="date" /></label>
+          <label>顏色<input :value="partnerMember.color" disabled type="color" /></label>
+        </div>
         <label class="anniversary-color">紀念日顏色<input v-model="profile.anniversaryColor" type="color" /></label>
         <label class="anniversary-color">一起行程顏色<input v-model="profile.togetherColor" type="color" /></label>
         <button v-if="!guestMode && !partnerMember" class="invite-from-settings" type="button" @click="openInvite">邀請對方加入</button>
         <button class="logout-from-settings" type="button" @click="logoutConfirm = true">{{ guestMode ? '登出' : '登出目前帳號' }}</button>
         <button class="save" type="submit">儲存設定</button>
       </form>
+    </section>
+
+    <section v-if="activeTab === 'wishlist'" class="wishlist-page">
+      <div class="wishlist-heading"><p class="eyebrow">WISHLIST</p><h2>我們的願望清單</h2><p>{{ pendingWishes.length ? `還有 ${pendingWishes.length} 個願望等著實現` : '把想一起完成的願望加進來吧' }}</p></div>
+      <form class="wish-create" @submit.prevent="addWish">
+        <div class="wish-create-fields">
+          <input v-model.trim="wishDraft.title" maxlength="60" placeholder="想一起做什麼？" />
+          <input v-model.trim="wishDraft.location" maxlength="200" placeholder="地址或連結（選填）" />
+        </div>
+        <button type="submit">＋ 新增</button>
+      </form>
+      <div class="wish-categories" aria-label="願望分類"><button v-for="category in wishCategories" :key="category.id" :class="{ active: wishDraft.category === category.id }" type="button" @click="wishDraft.category = category.id">{{ category.label }}</button></div>
+      <div class="wish-list">
+        <article v-for="wish in wishes" :key="wish.id" class="wish-row" :class="{ completed: wishIsCompleted(wish) }">
+          <button class="wish-check" type="button" :aria-label="`${wishIsCompleted(wish) ? '標示未完成' : '標示完成'}：${wish.title}`" @click="toggleWishComplete(wish)">{{ wishIsCompleted(wish) ? '✓' : '' }}</button>
+          <div class="wish-detail"><h3>{{ wish.title }}</h3><p>{{ wishCategoryLabel(wish.category) }} · {{ wishOwnerLabel(wish) }}新增<span v-if="wishIsCompleted(wish)"> · 已完成</span><span v-else-if="wish.scheduledEventId"> · 已排入行程</span></p><a v-if="wish.location" class="wish-map-link" :href="wishMapUrl(wish.location)" target="_blank" rel="noopener noreferrer">開啟地圖/連結 ↗</a></div>
+          <button v-if="!wishIsCompleted(wish) && !wish.scheduledEventId" class="wish-schedule" type="button" @click="scheduleWish(wish)">排進行程</button>
+          <span v-else-if="!wishIsCompleted(wish)" class="wish-scheduled">已排入 ✓</span>
+          <button class="wish-delete" type="button" :aria-label="`刪除 ${wish.title}`" @click="deleteWishConfirmId = wish.id">×</button>
+        </article>
+      </div>
+      <p class="wishlist-note">點圓圈可手動標示完成；排入行程後，日期結束便會自動完成。</p>
     </section>
     </div>
     </Transition>
@@ -133,6 +165,7 @@
       <button :class="{ active: activeTab === 'anniversaries' }" type="button" @click="requestTab('anniversaries')">
         <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8Z" /></svg></span>紀念日
       </button>
+      <button :class="{ active: activeTab === 'wishlist' }" type="button" @click="requestTab('wishlist')"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 2.78 5.63 6.22.9-4.5 4.38 1.06 6.19L12 17.18 6.44 20.1 7.5 13.91 3 9.53l6.22-.9L12 3Z" /></svg></span>願望</button>
       <button :class="{ active: activeTab === 'settings' }" type="button" @click="requestTab('settings')">
         <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.2 4a7.9 7.9 0 0 0-.1-1.1l2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.5 3h-4l-.3 2.8a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6a7.9 7.9 0 0 0 0 2.2l-2 1.6 2 3.4 2.4-1a8 8 0 0 0 1.9 1.1l.3 2.8h4l.3-2.8a8 8 0 0 0 1.9-1.1l2.4 1 2-3.4-2-1.6c.1-.4.1-.7.1-1.1Z" /></svg></span>設定
       </button>
@@ -186,6 +219,13 @@
       </section>
     </div>
 
+    <div v-if="deleteWishConfirmId" class="modal-backdrop" @click.self="deleteWishConfirmId = ''">
+      <section class="composer confirm-modal">
+        <p class="eyebrow">DELETE WISH</p><h2>確定刪除？</h2>
+        <div class="confirm-actions"><button type="button" @click="deleteWishConfirmId = ''">取消</button><button class="confirm-logout" type="button" @click="confirmRemoveWish">確認刪除</button></div>
+      </section>
+    </div>
+
     <div v-if="unsavedProfileConfirm" class="modal-backdrop" @click.self="unsavedProfileConfirm = false">
       <section class="composer confirm-modal">
         <p class="eyebrow">UNSAVED CHANGES</p><h2>設定尚未儲存</h2>
@@ -214,6 +254,8 @@ import { onBeforeRouteLeave } from 'vue-router'
 
 type EventKind = 'together' | 'mine' | 'partner' | 'anniversary' | 'vacation' | 'work'
 interface CoupleEvent { id: string; title: string; date: string; endDate?: string; time: string; endTime?: string; allDay: boolean; kind: EventKind; ownerId?: string; recurring?: 'yearly' }
+type WishCategory = 'place' | 'food' | 'activity' | 'other'
+interface CoupleWish { id: string; title: string; category: WishCategory; location?: string; ownerId?: string; scheduledEventId?: string; completed?: boolean }
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const showBackButton = import.meta.env.DEV
@@ -234,7 +276,8 @@ const activeInviteCode = ref('')
 const inviteOpen = ref(false)
 const logoutConfirm = ref(false)
 const deleteConfirmId = ref('')
-const activeTab = ref<'home' | 'anniversaries' | 'settings'>('home')
+const deleteWishConfirmId = ref('')
+const activeTab = ref<'home' | 'anniversaries' | 'wishlist' | 'settings'>('home')
 type Tab = typeof activeTab.value
 const pendingTab = ref<Tab | null>(null)
 const unsavedProfileConfirm = ref(false)
@@ -256,6 +299,7 @@ let calendarSaveTimer: ReturnType<typeof setTimeout> | undefined
 let calendarSaveWarningTimer: ReturnType<typeof setTimeout> | undefined
 let calendarSaveInFlight = false
 let calendarSaveQueued = false
+let previousBodyOverflow = ''
 const calendarReady = ref(false)
 interface CoupleProfile { mineName: string; birthday: string; partnerName: string; mineColor: string; partnerColor: string; togetherColor: string; anniversaryColor: string }
 const defaultProfile = (): CoupleProfile => ({ mineName: '', birthday: '', partnerName: '對方', mineColor: '#60a5fa', partnerColor: '#a78bfa', togetherColor: '#fdba74', anniversaryColor: '#737373' })
@@ -264,13 +308,23 @@ const savedProfile = ref({ mineName: '', birthday: '', mineColor: profile.mineCo
 const profileHasUnsavedChanges = computed(() => profile.mineName !== savedProfile.value.mineName || profile.birthday !== savedProfile.value.birthday || profile.mineColor !== savedProfile.value.mineColor || profile.anniversaryColor !== savedProfile.value.anniversaryColor || profile.togetherColor !== savedProfile.value.togetherColor)
 const freshDraft = (date = todayKey, kind: EventKind = 'together'): Omit<CoupleEvent, 'id'> => ({ title: '', date, endDate: date, time: '08:00', endTime: '20:00', allDay: false, kind })
 const draft = reactive(freshDraft())
+watch(() => draft.date, startDate => {
+  if (!draft.endDate || draft.endDate < startDate) draft.endDate = startDate
+})
 
 const events = ref<CoupleEvent[]>([])
+const wishes = ref<CoupleWish[]>([])
+const wishDraft = reactive<{ title: string; location: string; category: WishCategory }>({ title: '', location: '', category: 'place' })
+const wishCategories: { id: WishCategory; label: string }[] = [
+  { id: 'place', label: '想去的地方' }, { id: 'food', label: '想吃的' }, { id: 'activity', label: '想做的事' }, { id: 'other', label: '其他' }
+]
+let schedulingWishId = ''
 interface CalendarMember { name: string; color: string; birthday?: string }
 const members = ref<Record<string, CalendarMember>>({})
 const guestStorageKey = 'usday-guest-calendar'
 const currentMemberId = computed(() => user.value?.uid ?? (guestMode.value ? 'local-guest' : ''))
 const partnerMember = computed(() => Object.entries(members.value).find(([id]) => id !== currentMemberId.value)?.[1] ?? null)
+const pendingWishes = computed(() => wishes.value.filter(wish => !wishIsCompleted(wish)))
 
 const monthLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'long' }).format(displayedMonth.value))
 const calendarDays = computed(() => {
@@ -376,6 +430,43 @@ function eventDateText(event: CoupleEvent) {
 }
 function eventTimeText(event: CoupleEvent) { return event.endTime ? `${event.time}–${event.endTime}` : event.time }
 function eventRowStyle(kind: EventKind, ownerId?: string) { return { '--event-color': eventColor(kind, ownerId) } }
+function wishCategoryLabel(category: WishCategory) { return ({ place: '想去的地方', food: '想吃的', activity: '想做的事', other: '其他願望' })[category] }
+function wishOwnerLabel(wish: CoupleWish) { return (members.value[wish.ownerId ?? '']?.name ?? profile.mineName) || '我' }
+function wishMapUrl(location: string) {
+  const value = location.trim()
+  if (/^https?:\/\//i.test(value)) return value
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value)}`
+}
+function scheduledEvent(wish: CoupleWish) { return events.value.find(event => event.id === wish.scheduledEventId) }
+function wishIsCompleted(wish: CoupleWish) {
+  if (wish.completed) return true
+  const event = scheduledEvent(wish)
+  return Boolean(event && todayKey > (event.endDate ?? event.date))
+}
+function addWish() {
+  if (!wishDraft.title) return
+  wishes.value.unshift({ id: crypto.randomUUID(), title: wishDraft.title, location: wishDraft.location || undefined, category: wishDraft.category, ownerId: currentMemberId.value })
+  wishDraft.title = ''
+  wishDraft.location = ''
+  requestCalendarSave()
+}
+function toggleWishComplete(wish: CoupleWish) {
+  wish.completed = !wishIsCompleted(wish)
+  requestCalendarSave()
+}
+function removeWish(id: string) {
+  wishes.value = wishes.value.filter(wish => wish.id !== id)
+  requestCalendarSave()
+}
+function confirmRemoveWish() {
+  if (deleteWishConfirmId.value) removeWish(deleteWishConfirmId.value)
+  deleteWishConfirmId.value = ''
+}
+function scheduleWish(wish: CoupleWish) {
+  openComposer(todayKey, 'together')
+  draft.title = wish.title
+  schedulingWishId = wish.id
+}
 function birthdayEvent(): CoupleEvent | null {
   if (!currentMemberId.value || !profile.mineName.trim() || !profile.birthday) return null
   return { id: `birthday-${currentMemberId.value}`, title: `${profile.mineName}生日`, date: profile.birthday, endDate: profile.birthday, time: '00:00', allDay: true, kind: 'anniversary', ownerId: currentMemberId.value, recurring: 'yearly' }
@@ -458,7 +549,27 @@ async function saveProfileAndSwitchTab() {
   pendingTab.value = null
   unsavedProfileConfirm.value = false
 }
-function openComposer(date: string, kind: EventKind = 'together') { Object.assign(draft, freshDraft(date, kind)); composerOpen.value = true }
+function openComposer(date: string, kind: EventKind = 'together') {
+  schedulingWishId = ''
+  Object.assign(draft, freshDraft(date, kind))
+  composerOpen.value = true
+}
+const hasOpenModal = computed(() => composerOpen.value
+  || (profileOpen.value && !profileConfigured.value)
+  || inviteOpen.value
+  || logoutConfirm.value
+  || Boolean(deleteConfirmId.value)
+  || Boolean(deleteWishConfirmId.value)
+  || unsavedProfileConfirm.value
+  || Boolean(saveFailureMessage.value))
+watch(hasOpenModal, isOpen => {
+  if (isOpen) {
+    previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  } else {
+    document.body.style.overflow = previousBodyOverflow
+  }
+})
 function saveEvent() {
   if (!draft.endDate || draft.endDate < draft.date) draft.endDate = draft.date
   const event: CoupleEvent = { ...draft, id: crypto.randomUUID() }
@@ -468,11 +579,17 @@ function saveEvent() {
   }
   if (draft.kind !== 'together' && draft.kind !== 'anniversary') event.ownerId = currentMemberId.value
   events.value.push(event)
+  const scheduledWish = wishes.value.find(wish => wish.id === schedulingWishId)
+  if (scheduledWish) scheduledWish.scheduledEventId = event.id
+  schedulingWishId = ''
   requestCalendarSave()
   selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); composerOpen.value = false
 }
 function removeEvent(id: string) {
   events.value = events.value.filter(event => event.id !== id)
+  wishes.value.forEach(wish => {
+    if (wish.scheduledEventId === id) delete wish.scheduledEventId
+  })
   requestCalendarSave()
 }
 function confirmRemoveEvent() { if (deleteConfirmId.value) removeEvent(deleteConfirmId.value); deleteConfirmId.value = '' }
@@ -496,7 +613,7 @@ async function saveCalendar() {
     showSaveFailure({ code: 'deadline-exceeded' })
   }, 12000)
   try {
-    await setDoc(target, { events: events.value, updatedAt: serverTimestamp() }, { merge: true })
+    await setDoc(target, { events: events.value, wishes: wishes.value, updatedAt: serverTimestamp() }, { merge: true })
   } catch (error) {
     console.error('[Couple Calendar] Unable to save calendar:', error)
     pairingError.value = '行程暫時無法儲存，請稍後再試。'
@@ -537,17 +654,19 @@ async function signInWithGoogle() {
 function saveGuestCalendar() {
   localStorage.setItem(guestStorageKey, JSON.stringify({
     events: events.value,
+    wishes: wishes.value,
     profile: { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, togetherColor: profile.togetherColor, anniversaryColor: profile.anniversaryColor },
   }))
 }
 function startGuestMode() {
-  let stored: { events?: CoupleEvent[]; profile?: Partial<CoupleProfile> } | null = null
+  let stored: { events?: CoupleEvent[]; wishes?: CoupleWish[]; profile?: Partial<CoupleProfile> } | null = null
   try { stored = JSON.parse(localStorage.getItem(guestStorageKey) ?? 'null') }
   catch { localStorage.removeItem(guestStorageKey) }
   const guestProfile = { mineName: '訪客', birthday: '2000-01-01', mineColor: '#60a5fa', togetherColor: '#fdba74', anniversaryColor: '#737373', ...stored?.profile }
   guestMode.value = true
   Object.assign(profile, defaultProfile(), guestProfile)
   events.value = Array.isArray(stored?.events) ? stored.events : []
+  wishes.value = Array.isArray(stored?.wishes) ? stored.wishes : []
   members.value = { 'local-guest': { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor } }
   savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor, togetherColor: profile.togetherColor }
   calendarId.value = 'local-guest-calendar'
@@ -559,6 +678,7 @@ function startGuestMode() {
 function exitGuestMode() {
   guestMode.value = false
   events.value = []
+  wishes.value = []
   members.value = {}
   calendarId.value = ''
   calendarReady.value = false
@@ -583,7 +703,7 @@ async function createCalendar() {
   const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
   const birthday = birthdayEvent()
   try {
-    await setDoc(doc(db, 'coupleCalendars', id), { memberIds: [user.value.uid], members: { [user.value.uid]: own }, togetherColor: profile.togetherColor, anniversaryColor: profile.anniversaryColor, inviteCode: code, events: birthday ? [birthday] : [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+    await setDoc(doc(db, 'coupleCalendars', id), { memberIds: [user.value.uid], members: { [user.value.uid]: own }, togetherColor: profile.togetherColor, anniversaryColor: profile.anniversaryColor, inviteCode: code, events: birthday ? [birthday] : [], wishes: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
     await setDoc(doc(db, 'coupleInvites', code), { calendarId: id, ownerId: user.value.uid, createdAt: serverTimestamp() })
     await setDoc(doc(db, 'coupleProfiles', user.value.uid), { calendarId: id, profile: own, updatedAt: serverTimestamp() }, { merge: true })
     createdInviteCode.value = code
@@ -637,8 +757,9 @@ function startCalendarSync(id: string) {
   stopCalendarSync?.(); activeCalendarId = id; calendarReady.value = false
   stopCalendarSync = onSnapshot(doc(db, 'coupleCalendars', id), snapshot => {
     applyingRemoteData = true
-    const data = snapshot.data() as { events?: CoupleEvent[]; members?: Record<string, CalendarMember>; inviteCode?: string; togetherColor?: string; anniversaryColor?: string } | undefined
+    const data = snapshot.data() as { events?: CoupleEvent[]; wishes?: CoupleWish[]; members?: Record<string, CalendarMember>; inviteCode?: string; togetherColor?: string; anniversaryColor?: string } | undefined
     events.value = data?.events ?? []
+    wishes.value = data?.wishes ?? []
     members.value = data?.members ?? {}
     activeInviteCode.value = data?.inviteCode ?? ''
     const togetherColorDirty = profile.togetherColor !== savedProfile.value.togetherColor
@@ -665,7 +786,7 @@ onMounted(() => {
   stopAuthListener = onAuthStateChanged(auth, currentUser => {
     console.info('[Couple Calendar] Firebase auth state:', currentUser?.isAnonymous ? 'anonymous' : currentUser?.uid ?? 'signed out')
     const signedInUser = currentUser?.isAnonymous ? null : currentUser
-    stopCalendarSync?.(); stopProfileSync?.(); activeCalendarId = ''; calendarReady.value = false; calendarId.value = ''; pairingReady.value = false; user.value = signedInUser; authReady.value = true
+    stopCalendarSync?.(); stopProfileSync?.(); activeCalendarId = ''; calendarReady.value = false; calendarId.value = ''; pairingReady.value = false; events.value = []; wishes.value = []; user.value = signedInUser; authReady.value = true
     Object.assign(profile, defaultProfile())
     if (!signedInUser) return
     stopProfileSync = onSnapshot(doc(db, 'coupleProfiles', signedInUser.uid), snapshot => {
@@ -697,6 +818,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (calendarSaveTimer) clearTimeout(calendarSaveTimer)
   if (calendarSaveWarningTimer) clearTimeout(calendarSaveWarningTimer)
+  document.body.style.overflow = previousBodyOverflow
   stopCalendarSync?.(); stopProfileSync?.(); stopAuthListener?.()
 })
 </script>
@@ -1160,9 +1282,12 @@ $surface: #fff;
 .composer {
   width:100%;
   max-width:680px;
+  max-height:calc(100dvh - 24px);
   padding:25px 24px 34px;
   border-radius:28px 28px 0 0;
   background:#fff;
+  overflow-y:auto;
+  overscroll-behavior:contain;
   animation:modal-sheet-in .22s cubic-bezier(.22,.8,.28,1) both
 }
 .composer-heading {
@@ -1628,6 +1753,100 @@ $surface: #fff;
 .settings-card .anniversary-color input {
   justify-self:end;
 }
+.wishlist-page {
+  padding:4px 0 88px
+}
+.wishlist-heading h2 {
+  margin:0;
+  font-size:26px;
+  letter-spacing:-.04em
+}
+.wishlist-heading>p:last-child {
+  margin:7px 0 20px;
+  color:#737373;
+  font-size:13px
+}
+.wish-create {
+  display:flex;
+  gap:10px;
+  margin-bottom:12px
+}
+.wish-create-fields {
+  display:grid;
+  flex:1;
+  gap:8px
+}
+.wish-create input {
+  min-width:0;
+  padding:13px 14px;
+  border:1px solid #d4d4d4;
+  border-radius:13px;
+  background:#fff;
+  color:#262626;
+  font:inherit
+}
+.wish-create button,.wish-schedule {
+  border:0;
+  border-radius:13px;
+  background:#171717;
+  color:#fff;
+  cursor:pointer;
+  font:inherit;
+  font-weight:800
+}
+.wish-create button { align-self:stretch; padding:0 16px }
+.wish-categories {
+  display:flex;
+  gap:8px;
+  margin-bottom:20px;
+  overflow-x:auto;
+  scrollbar-width:none
+}
+.wish-categories button {
+  flex:none;
+  padding:8px 12px;
+  border:1px solid #d4d4d4;
+  border-radius:999px;
+  background:#fff;
+  color:#525252;
+  cursor:pointer;
+  font:inherit;
+  font-size:12px;
+  font-weight:800
+}
+.wish-categories button.active { border-color:#171717; background:#171717; color:#fff }
+.wish-list { border-top:1px solid #e5e5e5 }
+.wish-row {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-height:78px;
+  border-bottom:1px solid #e5e5e5
+}
+.wish-check {
+  display:grid;
+  width:30px;
+  height:30px;
+  flex:none;
+  border:2px solid #737373;
+  border-radius:50%;
+  place-items:center;
+  background:#fff;
+  color:#fff;
+  cursor:pointer;
+  font-size:17px;
+  font-weight:900
+}
+.wish-row.completed .wish-check { border-color:#171717; background:#171717 }
+.wish-detail { min-width:0; flex:1 }
+.wish-detail h3 { margin:0; color:#171717; font-size:16px }
+.wish-detail p { margin:4px 0 0; color:#737373; font-size:12px }
+.wish-map-link { display:inline-block; margin-top:5px; color:#2563eb; font-size:12px; font-weight:800; text-decoration:none }
+.wish-row.completed .wish-detail h3 { color:#a3a3a3; text-decoration:line-through }
+.wish-schedule { padding:9px 11px; font-size:12px }
+.wish-scheduled { flex:none; color:#737373; font-size:12px; font-weight:800 }
+.wish-delete { padding:5px; border:0; background:transparent; color:#a3a3a3; cursor:pointer; font-size:18px }
+.wishlist-note { margin:17px 0 0; color:#a3a3a3; font-size:11px; line-height:1.6 }
 .bottom-tabs {
   position:fixed;
   z-index:5;
@@ -1635,7 +1854,7 @@ $surface: #fff;
   bottom:0;
   left:0;
   display:grid;
-  grid-template-columns:repeat(3,1fr);
+  grid-template-columns:repeat(4,1fr);
   padding:8px max(20px,calc((100% - 680px)/2));
   border-top:1px solid $line;
   background:#ffffffed;
