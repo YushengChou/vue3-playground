@@ -141,7 +141,7 @@
           <input v-model.trim="wishDraft.title" maxlength="60" placeholder="想一起做什麼？" />
           <input v-model.trim="wishDraft.location" maxlength="200" placeholder="地址或連結（選填）" />
         </div>
-        <button type="submit">＋ 新增</button>
+        <button type="submit" :disabled="!wishDraft.title.trim()">＋ 新增</button>
       </form>
       <div class="wish-categories" aria-label="願望分類"><button v-for="category in wishCategories" :key="category.id" :class="{ active: wishDraft.category === category.id }" type="button" @click="wishDraft.category = category.id">{{ category.label }}</button></div>
       <div class="wish-list">
@@ -445,7 +445,13 @@ function wishIsCompleted(wish: CoupleWish) {
 }
 function addWish() {
   if (!wishDraft.title) return
-  wishes.value.unshift({ id: crypto.randomUUID(), title: wishDraft.title, location: wishDraft.location || undefined, category: wishDraft.category, ownerId: currentMemberId.value })
+  wishes.value.unshift({
+    id: crypto.randomUUID(),
+    title: wishDraft.title,
+    category: wishDraft.category,
+    ownerId: currentMemberId.value,
+    ...(wishDraft.location ? { location: wishDraft.location } : {}),
+  })
   wishDraft.title = ''
   wishDraft.location = ''
   requestCalendarSave()
@@ -595,6 +601,9 @@ function removeEvent(id: string) {
 function confirmRemoveEvent() { if (deleteConfirmId.value) removeEvent(deleteConfirmId.value); deleteConfirmId.value = '' }
 
 function calendarDoc() { return calendarId.value ? doc(db, 'coupleCalendars', calendarId.value) : null }
+function firestoreData<T extends Record<string, unknown>>(data: T) {
+  return Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined))
+}
 function requestCalendarSave() {
   if (!calendarReady.value || !calendarId.value || applyingRemoteData) return
   if (calendarSaveTimer) clearTimeout(calendarSaveTimer)
@@ -613,7 +622,11 @@ async function saveCalendar() {
     showSaveFailure({ code: 'deadline-exceeded' })
   }, 12000)
   try {
-    await setDoc(target, { events: events.value, wishes: wishes.value, updatedAt: serverTimestamp() }, { merge: true })
+    await setDoc(target, {
+      events: events.value.map(event => firestoreData(event)),
+      wishes: wishes.value.map(wish => firestoreData(wish)),
+      updatedAt: serverTimestamp(),
+    }, { merge: true })
   } catch (error) {
     console.error('[Couple Calendar] Unable to save calendar:', error)
     pairingError.value = '行程暫時無法儲存，請稍後再試。'
@@ -629,11 +642,18 @@ async function saveCalendar() {
   }
 }
 function showSaveFailure(error: any) {
-  saveFailureMessage.value = error?.code === 'resource-exhausted'
+  const code = error?.code
+  saveFailureMessage.value = code === 'resource-exhausted'
     ? 'Firestore 今日同步額度已滿，這次變更尚未同步。請在額度重置後重新儲存。'
-    : error?.code === 'deadline-exceeded'
-      ? '同步尚未完成，可能是網路或 Firebase 目前延遲。請稍後確認行程是否已出現；若沒有，請再儲存一次。'
-      : '目前無法連線儲存變更。請確認網路後再試。'
+    : code === 'permission-denied'
+      ? '沒有儲存權限。請確認 Firestore Rules 已發布，且目前登入帳號是這個共享日曆的成員。'
+      : code === 'unauthenticated'
+        ? '登入狀態已失效，請重新登入後再儲存。'
+        : code === 'unavailable'
+          ? '目前無法連上 Firestore，可能是網路或 Firebase 服務暫時無法使用，請稍後再試。'
+          : code === 'deadline-exceeded'
+            ? '同步尚未完成，可能是網路或 Firebase 目前延遲。請稍後確認行程是否已出現；若沒有，請再儲存一次。'
+            : `儲存失敗（${code ?? '未知錯誤'}）。請查看瀏覽器主控台的 Firebase 錯誤訊息。`
 }
 async function signInWithGoogle() {
   authError.value = ''; authSubmitting.value = true
@@ -1795,6 +1815,7 @@ $surface: #fff;
   font-weight:800
 }
 .wish-create button { align-self:stretch; padding:0 16px }
+.wish-create button:disabled { background:#d4d4d4; color:#737373; cursor:not-allowed }
 .wish-categories {
   display:flex;
   gap:8px;
