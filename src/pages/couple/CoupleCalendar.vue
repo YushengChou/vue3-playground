@@ -1,5 +1,14 @@
 <template>
-  <main v-if="authReady && !user" class="auth-page">
+  <Transition name="calendar-page" mode="out-in">
+  <main v-if="!authReady || (user && (!pairingReady || (calendarId && !calendarReady)))" class="calendar-loading" aria-live="polite" aria-label="UsDay 載入中">
+    <div class="loading-heart" aria-hidden="true">
+      <span class="loading-ring" />
+      <svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8Z" /></svg>
+    </div>
+    <h1>UsDay</h1>
+    <p>載入中…</p>
+  </main>
+  <main v-else-if="!user" class="auth-page">
     <section class="auth-card">
       <h1>UsDay</h1>
       <p>使用 Google 帳號登入後，即可建立與保存你們的行程。</p>
@@ -177,6 +186,7 @@
       </section>
     </div>
   </main>
+  </Transition>
 </template>
 
 <script setup lang="ts">
@@ -536,6 +546,74 @@ $ink: #171717;
 $muted: #737373;
 $line: #e5e5e5;
 $surface: #fff;
+
+.calendar-loading {
+  display:grid;
+  min-height:100vh;
+  place-content:center;
+  justify-items:center;
+  gap:10px;
+  overflow:hidden;
+  background:radial-gradient(circle at 50% 42%,#ffedd5,transparent 14rem),#fffbf5;
+  color:#4a2d1b;
+  font-family:ui-rounded,"SF Pro Rounded","Noto Sans TC",sans-serif;
+  text-align:center
+}
+.loading-heart {
+  position:relative;
+  display:grid;
+  width:92px;
+  height:92px;
+  margin-bottom:4px;
+  place-items:center
+}
+.loading-heart svg {
+  position:relative;
+  z-index:1;
+  width:42px;
+  fill:#fb923c;
+  stroke:#fff;
+  stroke-width:1.5;
+  animation:heart-beat 1.15s ease-in-out infinite
+}
+.loading-ring {
+  position:absolute;
+  inset:8px;
+  border:2px solid #fed7aa;
+  border-top-color:#fb923c;
+  border-radius:50%;
+  animation:loading-spin 1.3s linear infinite
+}
+.calendar-loading h1 {
+  margin:0;
+  font-size:28px;
+  letter-spacing:-.05em
+}
+.calendar-loading p {
+  margin:0;
+  color:#737373;
+  font-size:13px;
+  font-weight:700
+}
+@keyframes loading-spin { to { transform:rotate(360deg) } }
+@keyframes heart-beat {
+  0%,100% { transform:scale(1) }
+  40% { transform:scale(1.13) }
+  60% { transform:scale(.98) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-heart svg,.loading-ring { animation:none }
+}
+.calendar-page-enter-active {
+  transition:opacity .35s ease-out,transform .35s ease-out
+}
+.calendar-page-leave-active {
+  transition:opacity .16s ease-in
+}
+.calendar-page-enter-from,.calendar-page-leave-to {
+  opacity:0;
+  transform:translateY(8px)
+}
 
 .auth-page {
   @apply grid min-h-screen place-items-center;
