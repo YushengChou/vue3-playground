@@ -110,6 +110,7 @@
       <form class="settings-card" @submit.prevent="saveProfile">
         <p class="eyebrow">SETTINGS</p><h2>我的設定</h2>
         <p class="profile-copy">名稱、生日與顏色會顯示在你的個人行程上。</p>
+        <p v-if="profileSaveError" class="profile-save-error" role="alert">{{ profileSaveError }}</p>
         <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
         <section v-if="partnerMember" class="partner-settings">
           <p>對方設定</p>
@@ -154,6 +155,7 @@
       <form class="composer profile-form" @submit.prevent="saveProfile">
         <div class="composer-heading"><div><p class="eyebrow">YOUR PAIR</p><h2>{{ profileConfigured ? '設定名稱及顏色' : '先完成個人設定' }}</h2></div><button v-if="profileConfigured" type="button" @click="saveProfile">×</button></div>
         <p class="profile-copy">請先輸入你的名稱、生日並選擇顏色</p>
+        <p v-if="profileSaveError" class="profile-save-error" role="alert">{{ profileSaveError }}</p>
         <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
         <button v-if="!guestMode && calendarId && !partnerMember" class="invite-from-settings" type="button" @click="profileOpen = false; openInvite()">邀請對方加入</button>
         <button v-if="profileConfigured" class="logout-from-settings" type="button" @click="profileOpen = false; logoutConfirm = true">登出目前帳號</button>
@@ -189,6 +191,14 @@
         <p class="eyebrow">UNSAVED CHANGES</p><h2>設定尚未儲存</h2>
         <p class="profile-copy">你修改的名稱或顏色還沒有同步到日曆。</p>
         <div class="confirm-actions three-actions"><button type="button" @click="unsavedProfileConfirm = false">繼續編輯</button><button type="button" @click="discardProfileAndSwitchTab">不儲存</button><button class="confirm-logout" type="button" @click="saveProfileAndSwitchTab">儲存</button></div>
+      </section>
+    </div>
+
+    <div v-if="saveFailureMessage" class="modal-backdrop" @click.self="saveFailureMessage = ''">
+      <section class="composer confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="save-failure-title">
+        <p class="eyebrow">SAVE FAILED</p><h2 id="save-failure-title">儲存失敗</h2>
+        <p class="profile-copy">{{ saveFailureMessage }}</p>
+        <div class="confirm-actions"><button class="confirm-logout" type="button" @click="saveFailureMessage = ''">我知道了</button></div>
       </section>
     </div>
   </main>
@@ -230,6 +240,8 @@ const pendingTab = ref<Tab | null>(null)
 const unsavedProfileConfirm = ref(false)
 const joinCode = ref('')
 const pairingError = ref('')
+const profileSaveError = ref('')
+const saveFailureMessage = ref('')
 const authReady = ref(false)
 const user = ref<User | null>(null)
 const guestMode = ref(false)
@@ -376,26 +388,37 @@ function syncBirthdayEvent() {
   return false
 }
 async function saveProfile() {
-  if (!profile.mineName.trim() || !profile.birthday) return
-  profileConfigured.value = true
-  profileOpen.value = false
+  if (!profile.mineName.trim() || !profile.birthday) return false
+  profileSaveError.value = ''
   // This value belongs to the shared calendar, not the personal profile.
   // Keep a local copy while the personal-profile snapshot is received.
   const togetherColor = profile.togetherColor
+  const anniversaryColor = profile.anniversaryColor
   const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
-  if (guestMode.value) {
-    members.value = { [currentMemberId.value]: own }
-    syncBirthdayEvent()
-    saveGuestCalendar()
+  try {
+    if (guestMode.value) {
+      members.value = { [currentMemberId.value]: own }
+      syncBirthdayEvent()
+      saveGuestCalendar()
+    } else {
+      if (!user.value) return false
+      await setDoc(doc(db, 'coupleProfiles', user.value.uid), { profile: own, updatedAt: serverTimestamp() }, { merge: true })
+      if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, togetherColor, anniversaryColor, updatedAt: serverTimestamp() }, { merge: true })
+      if (syncBirthdayEvent()) requestCalendarSave()
+    }
+    profileConfigured.value = true
+    profileOpen.value = false
+    profile.togetherColor = togetherColor
     savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color, anniversaryColor: own.anniversaryColor, togetherColor }
-    return
+    return true
+  } catch (error: any) {
+    console.error('[Couple Calendar] Unable to save profile:', error)
+    profileSaveError.value = error?.code === 'resource-exhausted'
+      ? '目前同步額度已滿，設定尚未儲存；請稍後再試。'
+      : '設定儲存失敗，請確認網路後再試。'
+    showSaveFailure(error)
+    return false
   }
-  if (!user.value) return
-  await setDoc(doc(db, 'coupleProfiles', user.value.uid), { profile: own, updatedAt: serverTimestamp() }, { merge: true })
-  if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, togetherColor, updatedAt: serverTimestamp() }, { merge: true })
-  if (syncBirthdayEvent()) requestCalendarSave()
-  profile.togetherColor = togetherColor
-  savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color, anniversaryColor: own.anniversaryColor, togetherColor }
 }
 function requestTab(tab: Tab) {
   if (tab === activeTab.value) return
@@ -418,7 +441,7 @@ function discardProfileAndSwitchTab() {
 }
 async function saveProfileAndSwitchTab() {
   if (!profile.mineName.trim() || !profile.birthday) return
-  await saveProfile()
+  if (!await saveProfile()) return
   if (pendingTab.value) activeTab.value = pendingTab.value
   pendingTab.value = null
   unsavedProfileConfirm.value = false
@@ -462,6 +485,7 @@ async function saveCalendar() {
   } catch (error) {
     console.error('[Couple Calendar] Unable to save calendar:', error)
     pairingError.value = '行程暫時無法儲存，請稍後再試。'
+    showSaveFailure(error)
   } finally {
     calendarSaveInFlight = false
     if (calendarSaveQueued) {
@@ -469,6 +493,11 @@ async function saveCalendar() {
       requestCalendarSave()
     }
   }
+}
+function showSaveFailure(error: any) {
+  saveFailureMessage.value = error?.code === 'resource-exhausted'
+    ? 'Firestore 今日同步額度已滿，這次變更尚未儲存。請在額度重置後再試；重新整理前，畫面上的變更仍暫時保留。'
+    : '目前無法連線儲存變更。請確認網路後再試；重新整理前，畫面上的變更仍暫時保留。'
 }
 async function signInWithGoogle() {
   authError.value = ''; authSubmitting.value = true
@@ -535,12 +564,15 @@ async function createCalendar() {
   const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
   const birthday = birthdayEvent()
   try {
-    await setDoc(doc(db, 'coupleCalendars', id), { memberIds: [user.value.uid], members: { [user.value.uid]: own }, togetherColor: profile.togetherColor, inviteCode: code, events: birthday ? [birthday] : [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+    await setDoc(doc(db, 'coupleCalendars', id), { memberIds: [user.value.uid], members: { [user.value.uid]: own }, togetherColor: profile.togetherColor, anniversaryColor: profile.anniversaryColor, inviteCode: code, events: birthday ? [birthday] : [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
     await setDoc(doc(db, 'coupleInvites', code), { calendarId: id, ownerId: user.value.uid, createdAt: serverTimestamp() })
     await setDoc(doc(db, 'coupleProfiles', user.value.uid), { calendarId: id, profile: own, updatedAt: serverTimestamp() }, { merge: true })
     createdInviteCode.value = code
     activeInviteCode.value = code
-  } catch (error) { pairingError.value = '無法建立共享日曆，請確認 Firestore Rules 已更新並發布。' }
+  } catch (error) {
+    pairingError.value = '無法建立共享日曆，請確認 Firestore Rules 已更新並發布。'
+    showSaveFailure(error)
+  }
 }
 async function joinCalendar() {
   if (!user.value || !joinCode.value) return
@@ -556,7 +588,10 @@ async function joinCalendar() {
     if (birthday) calendarUpdate.events = arrayUnion(birthday)
     await setDoc(doc(db, 'coupleCalendars', targetId), calendarUpdate, { merge: true })
     await setDoc(doc(db, 'coupleProfiles', user.value.uid), { calendarId: targetId, profile: own, updatedAt: serverTimestamp() }, { merge: true })
-  } catch (error) { pairingError.value = '加入失敗，請確認邀請碼與 Firestore Rules。' }
+  } catch (error) {
+    pairingError.value = '加入失敗，請確認邀請碼與 Firestore Rules。'
+    showSaveFailure(error)
+  }
 }
 async function copyInviteCode() {
   try { await navigator.clipboard.writeText(createdInviteCode.value) }
@@ -573,19 +608,30 @@ async function openInvite() {
       activeInviteCode.value = code
     }
     inviteOpen.value = true
-  } catch { pairingError.value = '無法建立邀請碼，請確認 Firestore Rules 已發布。' }
+  } catch (error) {
+    pairingError.value = '無法建立邀請碼，請確認 Firestore Rules 已發布。'
+    showSaveFailure(error)
+  }
 }
 function startCalendarSync(id: string) {
   if (activeCalendarId === id) return
   stopCalendarSync?.(); activeCalendarId = id; calendarReady.value = false
   stopCalendarSync = onSnapshot(doc(db, 'coupleCalendars', id), snapshot => {
     applyingRemoteData = true
-    const data = snapshot.data() as { events?: CoupleEvent[]; members?: Record<string, CalendarMember>; inviteCode?: string; togetherColor?: string } | undefined
+    const data = snapshot.data() as { events?: CoupleEvent[]; members?: Record<string, CalendarMember>; inviteCode?: string; togetherColor?: string; anniversaryColor?: string } | undefined
     events.value = data?.events ?? []
     members.value = data?.members ?? {}
     activeInviteCode.value = data?.inviteCode ?? ''
-    profile.togetherColor = data?.togetherColor ?? profile.togetherColor
-    savedProfile.value.togetherColor = profile.togetherColor
+    const togetherColorDirty = profile.togetherColor !== savedProfile.value.togetherColor
+    const anniversaryColorDirty = profile.anniversaryColor !== savedProfile.value.anniversaryColor
+    if (data?.togetherColor) {
+      savedProfile.value.togetherColor = data.togetherColor
+      if (!togetherColorDirty) profile.togetherColor = data.togetherColor
+    }
+    if (data?.anniversaryColor) {
+      savedProfile.value.anniversaryColor = data.anniversaryColor
+      if (!anniversaryColorDirty) profile.anniversaryColor = data.anniversaryColor
+    }
     const birthdayChanged = syncBirthdayEvent()
     calendarReady.value = true
     nextTick(() => { applyingRemoteData = false; if (birthdayChanged) requestCalendarSave() })
@@ -602,9 +648,20 @@ onMounted(() => {
     stopProfileSync = onSnapshot(doc(db, 'coupleProfiles', signedInUser.uid), snapshot => {
       applyingRemoteData = true
       const data = snapshot.data() as { profile?: { name?: string; birthday?: string; color?: string; anniversaryColor?: string }; calendarId?: string } | undefined
-      const togetherColor = profile.togetherColor
-      Object.assign(profile, defaultProfile(), { togetherColor }, data?.profile ? { mineName: data.profile.name ?? '', birthday: data.profile.birthday ?? '', mineColor: data.profile.color ?? profile.mineColor, anniversaryColor: data.profile.anniversaryColor ?? profile.anniversaryColor } : {})
-      savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor, togetherColor: profile.togetherColor }
+      const saved = savedProfile.value
+      const local = { ...profile }
+      const remote = data?.profile
+      const mineNameDirty = local.mineName !== saved.mineName
+      const birthdayDirty = local.birthday !== saved.birthday
+      const mineColorDirty = local.mineColor !== saved.mineColor
+      Object.assign(profile, defaultProfile(), {
+        togetherColor: local.togetherColor,
+        anniversaryColor: local.anniversaryColor,
+        mineName: mineNameDirty ? local.mineName : remote?.name ?? '',
+        birthday: birthdayDirty ? local.birthday : remote?.birthday ?? '',
+        mineColor: mineColorDirty ? local.mineColor : remote?.color ?? defaultProfile().mineColor,
+      })
+      savedProfile.value = { mineName: remote?.name ?? '', birthday: remote?.birthday ?? '', mineColor: remote?.color ?? defaultProfile().mineColor, anniversaryColor: saved.anniversaryColor, togetherColor: saved.togetherColor }
       profileConfigured.value = Boolean(data?.profile?.name?.trim() && data?.profile?.birthday)
       profileOpen.value = !profileConfigured.value
       calendarId.value = data?.calendarId ?? ''
@@ -1416,6 +1473,17 @@ $surface: #fff;
   margin:0 0 20px;
   color:#737373;
   font-size:13px
+}
+.profile-save-error {
+  margin:-8px 0 16px;
+  padding:10px 12px;
+  border:1px solid #fecaca;
+  border-radius:10px;
+  background:#fff1f2;
+  color:#be123c;
+  font-size:12px;
+  font-weight:700;
+  line-height:1.5
 }
 .profile-row {
   display:grid;
