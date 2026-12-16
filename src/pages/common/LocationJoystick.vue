@@ -68,6 +68,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { LMap, LMarker, LPolyline, LTileLayer, LPopup } from '@vue-leaflet/vue-leaflet'
 import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 import BaseHeader from '@/components/BaseHeader.vue'
 import { mockLocation } from '@/plugins/mockLocation'
 

@@ -78,6 +78,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { LMap, LTileLayer, LMarker, LPopup } from '@vue-leaflet/vue-leaflet'
+import 'leaflet/dist/leaflet.css'
 import BaseHeader from '@/components/BaseHeader.vue'
 import { useLocation } from '@/composables/useLocation'
 
