@@ -64,10 +64,10 @@
         >
           <span class="date-number">{{ day.day }}</span>
           <span v-if="holidayLabelFor(day.key)" class="holiday-name">{{ holidayLabelFor(day.key) }}</span>
-          <span v-if="eventsFor(day.key).length" class="event-bars">
-            <i v-for="event in eventsFor(day.key).slice(0, 2)" :key="event.id" :class="event.kind" :style="eventBarStyle(event, day.key)">{{ event.title }}</i>
-            <b v-if="eventsFor(day.key).length > 2">+{{ eventsFor(day.key).length - 2 }}</b>
+          <span v-if="eventsFor(day.key).length" class="event-bars" :class="{ 'event-bars--scrollable': eventsFor(day.key).length > 2 }">
+            <i v-for="event in eventsFor(day.key)" :key="event.id" :class="event.kind" :style="eventBarStyle(event, day.key)">{{ event.title }}</i>
           </span>
+          <b v-if="eventsFor(day.key).length > 2" class="event-more">+{{ eventsFor(day.key).length - 2 }}</b>
         </button>
       </div>
     </section>
@@ -81,7 +81,7 @@
       <div v-if="selectedEvents.length" class="event-list">
         <article v-for="event in selectedEvents" :key="event.id" class="event-row" :class="event.kind" :style="eventRowStyle(event.kind, event.ownerId)">
           <div class="event-mark" />
-          <div class="event-detail"><p>{{ event.title }}</p><span>{{ kindLabel(event.kind) }} · {{ eventDateText(event) }} · {{ event.allDay ? '全天' : event.time }}</span></div>
+          <div class="event-detail"><p>{{ event.title }}</p><span>{{ kindLabel(event) }} · {{ eventDateText(event) }} · {{ event.allDay ? '全天' : eventTimeText(event) }}</span></div>
           <button type="button" class="delete" :aria-label="`刪除 ${event.title}`" @click="deleteConfirmId = event.id">×</button>
         </article>
       </div>
@@ -96,9 +96,13 @@
         <p class="eyebrow">SETTINGS</p><h2>我的設定</h2>
         <p class="profile-copy">名稱、生日與顏色會顯示在你的個人行程上。</p>
         <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
+        <section v-if="partnerMember" class="partner-settings">
+          <p>對方設定</p>
+          <div class="profile-row"><label>名稱<input :value="partnerMember.name" disabled /></label><label>生日<input :value="partnerMember.birthday ?? ''" disabled type="date" /></label><label>顏色<input :value="partnerMember.color" disabled type="color" /></label></div>
+        </section>
         <label class="anniversary-color">紀念日顏色<input v-model="profile.anniversaryColor" type="color" /></label>
         <label class="anniversary-color">一起行程顏色<input v-model="profile.togetherColor" type="color" /></label>
-        <button class="invite-from-settings" type="button" @click="openInvite">邀請對方加入</button>
+        <button v-if="!partnerMember" class="invite-from-settings" type="button" @click="openInvite">邀請對方加入</button>
         <button class="logout-from-settings" type="button" @click="logoutConfirm = true">登出目前帳號</button>
         <button class="save" type="submit">儲存設定</button>
       </form>
@@ -124,9 +128,9 @@
         <div class="composer-heading"><div><p class="eyebrow">NEW PLAN</p><h2>新增一個約定</h2></div><button type="button" @click="composerOpen = false">×</button></div>
         <label>名稱<input v-model.trim="draft.title" required maxlength="60" placeholder="例如：週末約會" /></label>
         <div class="field-row"><label>開始日期<input v-model="draft.date" required type="date" /></label><label>結束日期<input v-model="draft.endDate" :min="draft.date" required type="date" /></label></div>
-        <label>時間<input v-model="draft.time" :disabled="draft.allDay" type="time" /></label>
-        <label>類型<select v-model="draft.kind"><option value="together">一起</option><option value="mine">{{ profile.mineName }}的行程</option><option value="partner">{{ profile.partnerName }}的行程</option><option value="anniversary">紀念日</option><option value="vacation">休假</option><option value="work">上班</option></select></label>
         <label class="check"><input v-model="draft.allDay" type="checkbox" /> 全天行程</label>
+        <div class="field-row" :class="{ 'is-disabled': draft.allDay }"><label>開始時間<input v-model="draft.time" :disabled="draft.allDay" required type="time" /></label><label>結束時間<input v-model="draft.endTime" :disabled="draft.allDay" :min="draft.date === draft.endDate ? draft.time : undefined" required type="time" /></label></div>
+        <label>類型<select v-model="draft.kind"><option value="together">一起</option><option value="mine">{{ profile.mineName }}的行程</option><option value="partner">{{ partnerName() }}的行程</option><option value="anniversary">紀念日（每年重複）</option></select></label>
         <button class="save" type="submit">儲存行程</button>
       </form>
     </div>
@@ -136,7 +140,7 @@
         <div class="composer-heading"><div><p class="eyebrow">YOUR PAIR</p><h2>{{ profileConfigured ? '設定名稱及顏色' : '先完成個人設定' }}</h2></div><button v-if="profileConfigured" type="button" @click="saveProfile">×</button></div>
         <p class="profile-copy">請先輸入你的名稱、生日並選擇顏色</p>
         <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
-        <button v-if="calendarId" class="invite-from-settings" type="button" @click="profileOpen = false; openInvite()">邀請對方加入</button>
+        <button v-if="calendarId && !partnerMember" class="invite-from-settings" type="button" @click="profileOpen = false; openInvite()">邀請對方加入</button>
         <button v-if="profileConfigured" class="logout-from-settings" type="button" @click="profileOpen = false; logoutConfirm = true">登出目前帳號</button>
         <button class="save" type="submit">儲存設定</button>
       </form>
@@ -183,7 +187,7 @@ import { arrayUnion, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'fi
 import { onBeforeRouteLeave } from 'vue-router'
 
 type EventKind = 'together' | 'mine' | 'partner' | 'anniversary' | 'vacation' | 'work'
-interface CoupleEvent { id: string; title: string; date: string; endDate?: string; time: string; allDay: boolean; kind: EventKind; ownerId?: string; recurring?: 'yearly' }
+interface CoupleEvent { id: string; title: string; date: string; endDate?: string; time: string; endTime?: string; allDay: boolean; kind: EventKind; ownerId?: string; recurring?: 'yearly' }
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const showBackButton = import.meta.env.DEV
@@ -225,12 +229,17 @@ const defaultProfile = (): CoupleProfile => ({ mineName: '', birthday: '', partn
 const profile = reactive(defaultProfile())
 const savedProfile = ref({ mineName: '', birthday: '', mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor, togetherColor: profile.togetherColor })
 const profileHasUnsavedChanges = computed(() => profile.mineName !== savedProfile.value.mineName || profile.birthday !== savedProfile.value.birthday || profile.mineColor !== savedProfile.value.mineColor || profile.anniversaryColor !== savedProfile.value.anniversaryColor || profile.togetherColor !== savedProfile.value.togetherColor)
-const freshDraft = (date = todayKey, kind: EventKind = 'together'): Omit<CoupleEvent, 'id'> => ({ title: '', date, endDate: date, time: '19:00', allDay: false, kind })
+const freshDraft = (date = todayKey, kind: EventKind = 'together'): Omit<CoupleEvent, 'id'> => ({ title: '', date, endDate: date, time: '08:00', endTime: '20:00', allDay: false, kind })
 const draft = reactive(freshDraft())
 
 const events = ref<CoupleEvent[]>([])
-const members = ref<Record<string, { name: string; color: string }>>({})
-watch(events, () => { if (calendarReady.value && !applyingRemoteData) void saveCalendar() }, { deep: true })
+interface CalendarMember { name: string; color: string; birthday?: string }
+const members = ref<Record<string, CalendarMember>>({})
+const partnerMember = computed(() => Object.entries(members.value).find(([id]) => id !== user.value?.uid)?.[1] ?? null)
+// Run synchronously so Firestore snapshot assignments are observed while
+// `applyingRemoteData` is still true. This prevents remote snapshots from
+// being written straight back to Firestore in a read/write loop.
+watch(events, () => { if (calendarReady.value && !applyingRemoteData) void saveCalendar() }, { deep: true, flush: 'sync' })
 
 const monthLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'long' }).format(displayedMonth.value))
 const calendarDays = computed(() => {
@@ -244,8 +253,9 @@ const calendarDays = computed(() => {
 const selectedEvents = computed(() => eventsFor(selectedDate.value).sort((a, b) => a.allDay === b.allDay ? a.time.localeCompare(b.time) : a.allDay ? -1 : 1))
 const selectedDateLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date(`${selectedDate.value}T12:00:00`)))
 const selectedHoliday = computed(() => taiwanHolidayName(selectedDate.value))
+function repeatsYearly(event: CoupleEvent) { return event.recurring === 'yearly' || event.kind === 'anniversary' }
 function nextOccurrenceDate(event: CoupleEvent) {
-  if (event.recurring !== 'yearly') return event.date
+  if (!repeatsYearly(event)) return event.date
   const year = Number(todayKey.slice(0, 4))
   const thisYear = `${year}-${event.date.slice(5)}`
   return thisYear >= todayKey ? thisYear : `${year + 1}-${event.date.slice(5)}`
@@ -253,14 +263,58 @@ function nextOccurrenceDate(event: CoupleEvent) {
 const nextAnniversary = computed(() => events.value.filter(event => event.kind === 'anniversary').sort((a, b) => nextOccurrenceDate(a).localeCompare(nextOccurrenceDate(b)))[0])
 const anniversaries = computed(() => events.value.filter(event => event.kind === 'anniversary').sort((a, b) => a.date.localeCompare(b.date)))
 
-function eventsFor(key: string) { return events.value.filter(event => event.recurring === 'yearly' ? key.slice(5) === event.date.slice(5) : key >= event.date && key <= (event.endDate ?? event.date)) }
+function eventsFor(key: string) { return events.value.filter(event => repeatsYearly(event) ? key.slice(5) === event.date.slice(5) : key >= event.date && key <= (event.endDate ?? event.date)) }
+const eventLanesByWeek = computed(() => {
+  const lanesByWeek = new Map<string, Map<string, number>>()
+
+  for (let index = 0; index < calendarDays.value.length; index += 7) {
+    const week = calendarDays.value.slice(index, index + 7)
+    const occupiedDatesByLane: Set<string>[] = []
+    const lanes = new Map<string, number>()
+
+    // Keep creation order as the visual priority, then reserve the chosen lane
+    // for every day an event occupies in this calendar week.
+    for (const event of events.value) {
+      const occupiedDates = week.filter(day => eventsFor(day.key).some(candidate => candidate.id === event.id)).map(day => day.key)
+      if (!occupiedDates.length) continue
+
+      let lane = occupiedDatesByLane.findIndex(dates => occupiedDates.every(date => !dates.has(date)))
+      if (lane === -1) {
+        lane = occupiedDatesByLane.length
+        occupiedDatesByLane.push(new Set())
+      }
+      occupiedDates.forEach(date => occupiedDatesByLane[lane].add(date))
+      lanes.set(event.id, lane)
+    }
+
+    lanesByWeek.set(week[0].key, lanes)
+  }
+
+  return lanesByWeek
+})
+function weekStartKey(key: string) {
+  const date = new Date(`${key}T12:00:00`)
+  date.setDate(date.getDate() - date.getDay())
+  return dateKey(date)
+}
+function eventLane(event: CoupleEvent, key: string) { return eventLanesByWeek.value.get(weekStartKey(key))?.get(event.id) ?? 0 }
 function holidayFor(key: string) { return taiwanHolidayName(key) }
 function holidayLabelFor(key: string) { return taiwanHolidayLabel(key) }
 function moveMonth(amount: number) { displayedMonth.value = new Date(displayedMonth.value.getFullYear(), displayedMonth.value.getMonth() + amount, 1) }
 function daysUntil(key: string) { return Math.ceil((new Date(`${key}T00:00:00`).getTime() - new Date(`${todayKey}T00:00:00`).getTime()) / 86400000) }
 function daysUntilEvent(event: CoupleEvent) { return daysUntil(nextOccurrenceDate(event)) }
-function partnerName() { return Object.entries(members.value).find(([id]) => id !== user.value?.uid)?.[1].name ?? '對方' }
-function kindLabel(kind: EventKind) { return ({ together: '一起', mine: `${profile.mineName}的行程`, partner: `${partnerName()}的行程`, anniversary: '紀念日', vacation: '休假', work: '上班' })[kind] }
+function partnerName() { return partnerMember.value?.name ?? '對方' }
+function kindLabel(event: CoupleEvent) {
+  if (event.kind === 'together') return '一起'
+  if (event.kind === 'anniversary') return '紀念日'
+  if (event.kind === 'partner') return `${partnerName()}的行程`
+  if (event.kind === 'vacation') return '休假'
+  if (event.kind === 'work') return '上班'
+
+  // Both people save their own personal plans as `mine`. Use the event owner
+  // instead of the viewer's profile so a partner's plan keeps their name.
+  return `${members.value[event.ownerId ?? '']?.name ?? profile.mineName}的行程`
+}
 function eventColor(kind: EventKind, ownerId?: string) {
   if (kind === 'together') return profile.togetherColor
   if (kind === 'anniversary') return profile.anniversaryColor
@@ -268,18 +322,28 @@ function eventColor(kind: EventKind, ownerId?: string) {
 }
 function eventStyle(kind: EventKind, ownerId?: string) { const color = eventColor(kind, ownerId); return { backgroundColor: `${color}40`, color } }
 function eventBarStyle(event: CoupleEvent, key: string) {
-  const start = event.recurring === 'yearly' ? key : event.date
-  const end = event.recurring === 'yearly' ? key : event.endDate ?? event.date
+  const start = repeatsYearly(event) ? key : event.date
+  const end = repeatsYearly(event) ? key : event.endDate ?? event.date
   const weekday = new Date(`${key}T12:00:00`).getDay()
   const begins = key === start || weekday === 0
   const ends = key === end || weekday === 6
-  return { ...eventStyle(event.kind, event.ownerId), borderRadius: `${begins ? '3px' : '0'} ${ends ? '3px' : '0'} ${ends ? '3px' : '0'} ${begins ? '3px' : '0'}`, marginLeft: begins ? '0' : '-1px', marginRight: ends ? '0' : '-1px' }
+  return {
+    ...eventStyle(event.kind, event.ownerId),
+    '--event-lane': eventLane(event, key),
+    '--event-row': eventLane(event, key) + 1,
+    '--event-start-radius': begins ? '4px' : '0',
+    '--event-end-radius': ends ? '4px' : '0',
+    '--event-left-bleed': begins ? '0px' : '1px',
+    '--event-right-bleed': ends ? '0px' : '1px',
+    '--event-offset': begins ? '0px' : '-1px',
+  }
 }
 function eventDateText(event: CoupleEvent) {
-  if (event.recurring === 'yearly') return `${event.date.slice(5).replace('-', '/')} 每年`
+  if (repeatsYearly(event)) return `${event.date.slice(5).replace('-', '/')} 每年`
   const end = event.endDate ?? event.date
   return end === event.date ? event.date.slice(5).replace('-', '/') : `${event.date.slice(5).replace('-', '/')}–${end.slice(5).replace('-', '/')}`
 }
+function eventTimeText(event: CoupleEvent) { return event.endTime ? `${event.time}–${event.endTime}` : event.time }
 function eventRowStyle(kind: EventKind, ownerId?: string) { return { '--event-color': eventColor(kind, ownerId) } }
 function birthdayEvent(): CoupleEvent | null {
   if (!user.value || !profile.mineName.trim() || !profile.birthday) return null
@@ -298,11 +362,15 @@ async function saveProfile() {
   profileConfigured.value = true
   profileOpen.value = false
   if (!user.value) return
+  // This value belongs to the shared calendar, not the personal profile.
+  // Keep a local copy while the personal-profile snapshot is received.
+  const togetherColor = profile.togetherColor
   const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
   await setDoc(doc(db, 'coupleProfiles', user.value.uid), { profile: own, updatedAt: serverTimestamp() }, { merge: true })
-  if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, togetherColor: profile.togetherColor, updatedAt: serverTimestamp() }, { merge: true })
+  if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, togetherColor, updatedAt: serverTimestamp() }, { merge: true })
   syncBirthdayEvent()
-  savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color, anniversaryColor: own.anniversaryColor, togetherColor: profile.togetherColor }
+  profile.togetherColor = togetherColor
+  savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color, anniversaryColor: own.anniversaryColor, togetherColor }
 }
 function requestTab(tab: Tab) {
   if (tab === activeTab.value) return
@@ -334,6 +402,10 @@ function openComposer(date: string, kind: EventKind = 'together') { Object.assig
 function saveEvent() {
   if (!draft.endDate || draft.endDate < draft.date) draft.endDate = draft.date
   const event: CoupleEvent = { ...draft, id: crypto.randomUUID() }
+  if (draft.kind === 'anniversary') {
+    event.endDate = event.date
+    event.recurring = 'yearly'
+  }
   if (draft.kind !== 'together' && draft.kind !== 'anniversary') event.ownerId = user.value?.uid
   events.value.push(event)
   selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); composerOpen.value = false
@@ -422,7 +494,7 @@ function startCalendarSync(id: string) {
   stopCalendarSync?.(); activeCalendarId = id; calendarReady.value = false
   stopCalendarSync = onSnapshot(doc(db, 'coupleCalendars', id), snapshot => {
     applyingRemoteData = true
-    const data = snapshot.data() as { events?: CoupleEvent[]; members?: Record<string, { name: string; color: string }>; inviteCode?: string; togetherColor?: string } | undefined
+    const data = snapshot.data() as { events?: CoupleEvent[]; members?: Record<string, CalendarMember>; inviteCode?: string; togetherColor?: string } | undefined
     events.value = data?.events ?? []
     members.value = data?.members ?? {}
     activeInviteCode.value = data?.inviteCode ?? ''
@@ -439,11 +511,13 @@ onMounted(() => {
     console.info('[Couple Calendar] Firebase auth state:', currentUser?.isAnonymous ? 'anonymous' : currentUser?.uid ?? 'signed out')
     const signedInUser = currentUser?.isAnonymous ? null : currentUser
     stopCalendarSync?.(); stopProfileSync?.(); activeCalendarId = ''; calendarReady.value = false; calendarId.value = ''; pairingReady.value = false; user.value = signedInUser; authReady.value = true
+    Object.assign(profile, defaultProfile())
     if (!signedInUser) return
     stopProfileSync = onSnapshot(doc(db, 'coupleProfiles', signedInUser.uid), snapshot => {
       applyingRemoteData = true
       const data = snapshot.data() as { profile?: { name?: string; birthday?: string; color?: string; anniversaryColor?: string }; calendarId?: string } | undefined
-      Object.assign(profile, defaultProfile(), data?.profile ? { mineName: data.profile.name ?? '', birthday: data.profile.birthday ?? '', mineColor: data.profile.color ?? profile.mineColor, anniversaryColor: data.profile.anniversaryColor ?? profile.anniversaryColor } : {})
+      const togetherColor = profile.togetherColor
+      Object.assign(profile, defaultProfile(), { togetherColor }, data?.profile ? { mineName: data.profile.name ?? '', birthday: data.profile.birthday ?? '', mineColor: data.profile.color ?? profile.mineColor, anniversaryColor: data.profile.anniversaryColor ?? profile.anniversaryColor } : {})
       savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor, togetherColor: profile.togetherColor }
       profileConfigured.value = Boolean(data?.profile?.name?.trim() && data?.profile?.birthday)
       profileOpen.value = !profileConfigured.value
@@ -835,6 +909,12 @@ $surface: #fff;
   grid-template-columns:1fr 1fr;
   gap:12px
 }
+.field-row.is-disabled {
+  opacity:.45
+}
+.field-row.is-disabled input {
+  cursor:not-allowed
+}
 .composer .check {
   display:flex;
   align-items:center;
@@ -945,7 +1025,6 @@ $surface: #fff;
 .day-cell {
   height:78px;
   color:#262626;
-  overflow:hidden
 }
 .day-cell.selected {
   background:#e5e5e5;
@@ -999,17 +1078,35 @@ $surface: #fff;
 }
 .event-bars {
   position:absolute;
-  top:49px;
-  right:1px;
-  left:1px;
+  /* Leave room for two full event lanes inside the mobile day cell.
+     Previously the second lane extended past the cell and was rounded by
+     the cell's overflow clipping. */
+  top:46px;
+  right:0;
+  left:0;
   display:grid;
-  gap:2px;
-  margin-top:0
+  grid-auto-rows:14px;
+  row-gap:2px;
+  column-gap:0;
+  height:30px;
+  overflow:hidden
+}
+.event-bars--scrollable {
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  touch-action:pan-y;
+  -webkit-overflow-scrolling:touch
 }
 .event-bars i {
   display:block;
+  grid-row:var(--event-row);
+  min-width:0;
+  width:calc(100% + var(--event-left-bleed) + var(--event-right-bleed));
+  box-sizing:border-box;
   overflow:hidden;
-  border-radius:2px;
+  border-radius:var(--event-start-radius) var(--event-end-radius) var(--event-end-radius) var(--event-start-radius);
   color:#1f2937;
   font-size:9px;
   font-style:normal;
@@ -1018,6 +1115,7 @@ $surface: #fff;
   padding:0 3px;
   text-align:left;
   text-overflow:ellipsis;
+  transform:translateX(var(--event-offset));
   white-space:nowrap
 }
 .event-bars .mine {
@@ -1044,10 +1142,21 @@ $surface: #fff;
   background:#ddd6fe;
   color:#5b21b6
 }
-.event-bars b {
+.event-more {
+  position:absolute;
+  top:31px;
+  right:0;
+  z-index:2;
+  min-width:13px;
+  padding:0 2px;
+  border:1px solid #d4d4d4;
+  border-radius:999px;
+  background:#fff;
   color:#737373;
   font-size:8px;
-  text-align:right
+  font-weight:800;
+  line-height:12px;
+  text-align:center
 }
 .dots .together,.event-row.together .event-mark {
   background:#fb923c
@@ -1128,6 +1237,10 @@ $surface: #fff;
     font-size:10px;
     line-height:16px
   }
+  .event-bars {
+    grid-auto-rows:16px;
+    height:34px
+  }
 }
 .invite-from-settings,.logout-from-settings {
   width:100%;
@@ -1159,6 +1272,26 @@ $surface: #fff;
 .settings-card h2 {
   margin:0;
   font-size:22px
+}
+.partner-settings {
+  margin:2px 0 16px;
+  padding:14px;
+  border:1px solid #e5e5e5;
+  border-radius:14px;
+  background:#fafafa
+}
+.partner-settings p {
+  margin:0 0 11px;
+  color:#737373;
+  font-size:11px;
+  font-weight:800
+}
+.partner-settings .profile-row label {
+  margin-bottom:0
+}
+.partner-settings input:disabled {
+  cursor:not-allowed;
+  opacity:.65
 }
 .settings-card label {
   display:grid;
