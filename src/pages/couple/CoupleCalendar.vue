@@ -1,6 +1,6 @@
 <template>
   <Transition name="calendar-page" mode="out-in">
-  <main v-if="!authReady || (user && (!pairingReady || (calendarId && !calendarReady)))" class="calendar-loading" aria-live="polite" aria-label="UsDay 載入中">
+  <main v-if="!authReady || (!guestMode && user && (!pairingReady || (calendarId && !calendarReady)))" class="calendar-loading" aria-live="polite" aria-label="UsDay 載入中">
     <div class="loading-heart" aria-hidden="true">
       <span class="loading-ring" />
       <svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8Z" /></svg>
@@ -8,15 +8,21 @@
     <h1>UsDay</h1>
     <p>載入中…</p>
   </main>
-  <main v-else-if="!user" class="auth-page">
+  <main v-else-if="!user && !guestMode" class="auth-page">
     <section class="auth-card">
-      <h1>UsDay</h1>
-      <p>使用 Google 帳號登入後，即可建立與保存你們的行程。</p>
+      <span class="auth-heart" aria-hidden="true">♥</span>
+      <p class="eyebrow">SHARED CALENDAR</p>
+      <h1>把你們的重要日子<br>留在 UsDay</h1>
+      <p>和另一半同步行程、紀念日與生日；重要的約定不再錯過。</p>
+      <div class="auth-perks"><span>✦ 即時共享</span><span>✦ 年度紀念日提醒</span><span>✦ 個人色彩標記</span></div>
       <p v-if="authError" class="auth-error">{{ authError }}</p>
       <button class="google-login" :disabled="authSubmitting" type="button" @click="signInWithGoogle"><span>G</span>{{ authSubmitting ? '正在前往 Google…' : '使用 Google 登入' }}</button>
+      <div class="auth-divider"><span>或</span></div>
+      <button class="guest-login" type="button" @click="startGuestMode">訪客試玩</button>
+      <p class="guest-note">訪客資料只會保存在此裝置，不會同步給其他人。</p>
     </section>
   </main>
-  <main v-else-if="user" class="calendar-app">
+  <main v-else class="calendar-app">
     <header class="topbar">
       <router-link v-if="showBackButton" class="back" to="/" aria-label="回到工具首頁">←</router-link>
       <div>
@@ -97,7 +103,7 @@
       <button v-else class="empty-day" type="button" @click="openComposer(selectedDate)">這天還沒有安排，點此新增 ✦</button>
     </section>
 
-    <p class="local-note">行程會同步儲存在你們共同的日曆中。</p>
+    <p class="local-note">{{ guestMode ? '訪客試玩資料只儲存在這台裝置。' : '行程會同步儲存在你們共同的日曆中。' }}</p>
     </template>
 
     <section v-if="activeTab === 'settings'" class="settings-page">
@@ -111,8 +117,8 @@
         </section>
         <label class="anniversary-color">紀念日顏色<input v-model="profile.anniversaryColor" type="color" /></label>
         <label class="anniversary-color">一起行程顏色<input v-model="profile.togetherColor" type="color" /></label>
-        <button v-if="!partnerMember" class="invite-from-settings" type="button" @click="openInvite">邀請對方加入</button>
-        <button class="logout-from-settings" type="button" @click="logoutConfirm = true">登出目前帳號</button>
+        <button v-if="!guestMode && !partnerMember" class="invite-from-settings" type="button" @click="openInvite">邀請對方加入</button>
+        <button class="logout-from-settings" type="button" @click="logoutConfirm = true">{{ guestMode ? '登出' : '登出目前帳號' }}</button>
         <button class="save" type="submit">儲存設定</button>
       </form>
     </section>
@@ -149,7 +155,7 @@
         <div class="composer-heading"><div><p class="eyebrow">YOUR PAIR</p><h2>{{ profileConfigured ? '設定名稱及顏色' : '先完成個人設定' }}</h2></div><button v-if="profileConfigured" type="button" @click="saveProfile">×</button></div>
         <p class="profile-copy">請先輸入你的名稱、生日並選擇顏色</p>
         <div class="profile-row"><label>名稱<input v-model.trim="profile.mineName" maxlength="12" required /></label><label>生日<input v-model="profile.birthday" required type="date" /></label><label>顏色<input v-model="profile.mineColor" type="color" /></label></div>
-        <button v-if="calendarId && !partnerMember" class="invite-from-settings" type="button" @click="profileOpen = false; openInvite()">邀請對方加入</button>
+        <button v-if="!guestMode && calendarId && !partnerMember" class="invite-from-settings" type="button" @click="profileOpen = false; openInvite()">邀請對方加入</button>
         <button v-if="profileConfigured" class="logout-from-settings" type="button" @click="profileOpen = false; logoutConfirm = true">登出目前帳號</button>
         <button class="save" type="submit">儲存設定</button>
       </form>
@@ -166,7 +172,7 @@
     <div v-if="logoutConfirm" class="modal-backdrop" @click.self="logoutConfirm = false">
       <section class="composer confirm-modal">
         <p class="eyebrow">SIGN OUT</p><br>
-        <p class="profile-copy">登出後需要再次使用 Google 帳號登入才能查看行程。</p>
+        <p class="profile-copy">{{ guestMode ? '結束後會回到登入頁；試玩資料仍會保留在這台裝置。' : '登出後需要再次使用 Google 帳號登入才能查看行程。' }}</p>
         <div class="confirm-actions"><button type="button" @click="logoutConfirm = false">取消</button><button class="confirm-logout" type="button" @click="logout">確認登出</button></div>
       </section>
     </div>
@@ -226,6 +232,7 @@ const joinCode = ref('')
 const pairingError = ref('')
 const authReady = ref(false)
 const user = ref<User | null>(null)
+const guestMode = ref(false)
 const authError = ref('')
 const authSubmitting = ref(false)
 let stopCalendarSync: (() => void) | undefined
@@ -248,7 +255,9 @@ const draft = reactive(freshDraft())
 const events = ref<CoupleEvent[]>([])
 interface CalendarMember { name: string; color: string; birthday?: string }
 const members = ref<Record<string, CalendarMember>>({})
-const partnerMember = computed(() => Object.entries(members.value).find(([id]) => id !== user.value?.uid)?.[1] ?? null)
+const guestStorageKey = 'usday-guest-calendar'
+const currentMemberId = computed(() => user.value?.uid ?? (guestMode.value ? 'local-guest' : ''))
+const partnerMember = computed(() => Object.entries(members.value).find(([id]) => id !== currentMemberId.value)?.[1] ?? null)
 
 const monthLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'long' }).format(displayedMonth.value))
 const calendarDays = computed(() => {
@@ -327,7 +336,7 @@ function kindLabel(event: CoupleEvent) {
 function eventColor(kind: EventKind, ownerId?: string) {
   if (kind === 'together') return profile.togetherColor
   if (kind === 'anniversary') return profile.anniversaryColor
-  return members.value[ownerId ?? user.value?.uid ?? '']?.color ?? profile.mineColor
+  return members.value[ownerId ?? currentMemberId.value]?.color ?? profile.mineColor
 }
 function eventStyle(kind: EventKind, ownerId?: string) { const color = eventColor(kind, ownerId); return { backgroundColor: `${color}40`, color } }
 function eventBarStyle(event: CoupleEvent, key: string) {
@@ -355,8 +364,8 @@ function eventDateText(event: CoupleEvent) {
 function eventTimeText(event: CoupleEvent) { return event.endTime ? `${event.time}–${event.endTime}` : event.time }
 function eventRowStyle(kind: EventKind, ownerId?: string) { return { '--event-color': eventColor(kind, ownerId) } }
 function birthdayEvent(): CoupleEvent | null {
-  if (!user.value || !profile.mineName.trim() || !profile.birthday) return null
-  return { id: `birthday-${user.value.uid}`, title: `${profile.mineName}生日`, date: profile.birthday, endDate: profile.birthday, time: '00:00', allDay: true, kind: 'anniversary', ownerId: user.value.uid, recurring: 'yearly' }
+  if (!currentMemberId.value || !profile.mineName.trim() || !profile.birthday) return null
+  return { id: `birthday-${currentMemberId.value}`, title: `${profile.mineName}生日`, date: profile.birthday, endDate: profile.birthday, time: '00:00', allDay: true, kind: 'anniversary', ownerId: currentMemberId.value, recurring: 'yearly' }
 }
 function syncBirthdayEvent() {
   const birthday = birthdayEvent()
@@ -370,11 +379,18 @@ async function saveProfile() {
   if (!profile.mineName.trim() || !profile.birthday) return
   profileConfigured.value = true
   profileOpen.value = false
-  if (!user.value) return
   // This value belongs to the shared calendar, not the personal profile.
   // Keep a local copy while the personal-profile snapshot is received.
   const togetherColor = profile.togetherColor
   const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
+  if (guestMode.value) {
+    members.value = { [currentMemberId.value]: own }
+    syncBirthdayEvent()
+    saveGuestCalendar()
+    savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color, anniversaryColor: own.anniversaryColor, togetherColor }
+    return
+  }
+  if (!user.value) return
   await setDoc(doc(db, 'coupleProfiles', user.value.uid), { profile: own, updatedAt: serverTimestamp() }, { merge: true })
   if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, togetherColor, updatedAt: serverTimestamp() }, { merge: true })
   if (syncBirthdayEvent()) requestCalendarSave()
@@ -415,7 +431,7 @@ function saveEvent() {
     event.endDate = event.date
     event.recurring = 'yearly'
   }
-  if (draft.kind !== 'together' && draft.kind !== 'anniversary') event.ownerId = user.value?.uid
+  if (draft.kind !== 'together' && draft.kind !== 'anniversary') event.ownerId = currentMemberId.value
   events.value.push(event)
   requestCalendarSave()
   selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); composerOpen.value = false
@@ -437,6 +453,7 @@ function requestCalendarSave() {
 }
 async function saveCalendar() {
   if (calendarSaveInFlight) { calendarSaveQueued = true; return }
+  if (guestMode.value) { saveGuestCalendar(); return }
   const target = calendarDoc()
   if (!target) return
   calendarSaveInFlight = true
@@ -469,7 +486,42 @@ async function signInWithGoogle() {
         : `Google 登入失敗（${code || '未知錯誤'}）：${error?.message || '請確認 Firebase 已啟用 Google 登入。'}`
   } finally { authSubmitting.value = false }
 }
-async function logout() { logoutConfirm.value = false; await firebaseLogout() }
+function saveGuestCalendar() {
+  localStorage.setItem(guestStorageKey, JSON.stringify({
+    events: events.value,
+    profile: { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, togetherColor: profile.togetherColor, anniversaryColor: profile.anniversaryColor },
+  }))
+}
+function startGuestMode() {
+  let stored: { events?: CoupleEvent[]; profile?: Partial<CoupleProfile> } | null = null
+  try { stored = JSON.parse(localStorage.getItem(guestStorageKey) ?? 'null') }
+  catch { localStorage.removeItem(guestStorageKey) }
+  const guestProfile = { mineName: '訪客', birthday: '2000-01-01', mineColor: '#60a5fa', togetherColor: '#fdba74', anniversaryColor: '#737373', ...stored?.profile }
+  guestMode.value = true
+  Object.assign(profile, defaultProfile(), guestProfile)
+  events.value = Array.isArray(stored?.events) ? stored.events : []
+  members.value = { 'local-guest': { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor } }
+  savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor, togetherColor: profile.togetherColor }
+  calendarId.value = 'local-guest-calendar'
+  pairingReady.value = true
+  calendarReady.value = true
+  profileConfigured.value = true
+  profileOpen.value = false
+}
+function exitGuestMode() {
+  guestMode.value = false
+  events.value = []
+  members.value = {}
+  calendarId.value = ''
+  calendarReady.value = false
+  pairingReady.value = false
+  Object.assign(profile, defaultProfile())
+}
+async function logout() {
+  logoutConfirm.value = false
+  if (guestMode.value) { exitGuestMode(); return }
+  await firebaseLogout()
+}
 
 function randomInviteCode() {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -645,15 +697,15 @@ $surface: #fff;
 .auth-page {
   @apply grid min-h-screen place-items-center;
   padding:24px;
-  background:#f5f5f5;
+  background:radial-gradient(circle at 50% 12%,#ffedd5,transparent 22rem),#fffaf5;
 }
 .auth-card {
   width:min(100%,400px);
   padding:30px;
-  border:1px solid #e5e5e5;
+  border:1px solid #fed7aa;
   border-radius:24px;
   background:#fff;
-  box-shadow:0 16px 40px #00000010
+  box-shadow:0 16px 40px #9a5a1a18
 }
 .auth-card h1 {
   margin:0;
@@ -661,10 +713,29 @@ $surface: #fff;
   letter-spacing:-.05em
 }
 .auth-card>p:not(.eyebrow):not(.auth-error) {
-  margin:10px 0 24px;
+  margin:10px 0 18px;
   color:#737373;
   font-size:14px;
   line-height:1.6
+}
+.auth-heart {
+  display:grid;
+  width:42px;
+  height:42px;
+  margin-bottom:18px;
+  border-radius:14px;
+  place-items:center;
+  background:#ffedd5;
+  color:#f97316;
+  font-size:23px
+}
+.auth-perks {
+  display:grid;
+  gap:7px;
+  margin:0 0 22px;
+  color:#9a5a1a;
+  font-size:12px;
+  font-weight:700
 }
 .google-login {
   display:flex;
@@ -693,6 +764,39 @@ $surface: #fff;
   background:#fff;
   color:#4285f4;
   font-weight:900
+}
+.auth-divider {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin:18px 0;
+  color:#a3a3a3;
+  font-size:12px
+}
+.auth-divider::before,.auth-divider::after {
+  height:1px;
+  flex:1;
+  background:#e5e5e5;
+  content:""
+}
+.guest-login {
+  width:100%;
+  padding:12px;
+  border:1px solid #fdba74;
+  border-radius:12px;
+  background:#fff7ed;
+  color:#c2410c;
+  cursor:pointer;
+  font:inherit;
+  font-size:14px;
+  font-weight:800
+}
+.guest-login:hover { background:#ffedd5 }
+.guest-note {
+  margin:10px 0 0!important;
+  color:#a3a3a3!important;
+  font-size:11px!important;
+  text-align:center
 }
 .auth-error {
   margin:0 0 12px!important;
