@@ -233,6 +233,9 @@ let stopProfileSync: (() => void) | undefined
 let stopAuthListener: (() => void) | undefined
 let activeCalendarId = ''
 let applyingRemoteData = false
+let calendarSaveTimer: ReturnType<typeof setTimeout> | undefined
+let calendarSaveInFlight = false
+let calendarSaveQueued = false
 const calendarReady = ref(false)
 interface CoupleProfile { mineName: string; birthday: string; partnerName: string; mineColor: string; partnerColor: string; togetherColor: string; anniversaryColor: string }
 const defaultProfile = (): CoupleProfile => ({ mineName: '', birthday: '', partnerName: '對方', mineColor: '#60a5fa', partnerColor: '#a78bfa', togetherColor: '#fdba74', anniversaryColor: '#737373' })
@@ -246,10 +249,6 @@ const events = ref<CoupleEvent[]>([])
 interface CalendarMember { name: string; color: string; birthday?: string }
 const members = ref<Record<string, CalendarMember>>({})
 const partnerMember = computed(() => Object.entries(members.value).find(([id]) => id !== user.value?.uid)?.[1] ?? null)
-// Run synchronously so Firestore snapshot assignments are observed while
-// `applyingRemoteData` is still true. This prevents remote snapshots from
-// being written straight back to Firestore in a read/write loop.
-watch(events, () => { if (calendarReady.value && !applyingRemoteData) void saveCalendar() }, { deep: true, flush: 'sync' })
 
 const monthLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'long' }).format(displayedMonth.value))
 const calendarDays = computed(() => {
@@ -378,7 +377,7 @@ async function saveProfile() {
   const own = { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor, anniversaryColor: profile.anniversaryColor }
   await setDoc(doc(db, 'coupleProfiles', user.value.uid), { profile: own, updatedAt: serverTimestamp() }, { merge: true })
   if (calendarId.value) await setDoc(doc(db, 'coupleCalendars', calendarId.value), { members: { [user.value.uid]: own }, togetherColor, updatedAt: serverTimestamp() }, { merge: true })
-  syncBirthdayEvent()
+  if (syncBirthdayEvent()) requestCalendarSave()
   profile.togetherColor = togetherColor
   savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color, anniversaryColor: own.anniversaryColor, togetherColor }
 }
@@ -418,16 +417,41 @@ function saveEvent() {
   }
   if (draft.kind !== 'together' && draft.kind !== 'anniversary') event.ownerId = user.value?.uid
   events.value.push(event)
+  requestCalendarSave()
   selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); composerOpen.value = false
 }
-function removeEvent(id: string) { events.value = events.value.filter(event => event.id !== id) }
+function removeEvent(id: string) {
+  events.value = events.value.filter(event => event.id !== id)
+  requestCalendarSave()
+}
 function confirmRemoveEvent() { if (deleteConfirmId.value) removeEvent(deleteConfirmId.value); deleteConfirmId.value = '' }
 
 function calendarDoc() { return calendarId.value ? doc(db, 'coupleCalendars', calendarId.value) : null }
+function requestCalendarSave() {
+  if (!calendarReady.value || !calendarId.value || applyingRemoteData) return
+  if (calendarSaveTimer) clearTimeout(calendarSaveTimer)
+  calendarSaveTimer = setTimeout(() => {
+    calendarSaveTimer = undefined
+    void saveCalendar()
+  }, 350)
+}
 async function saveCalendar() {
+  if (calendarSaveInFlight) { calendarSaveQueued = true; return }
   const target = calendarDoc()
   if (!target) return
-  await setDoc(target, { events: events.value, updatedAt: serverTimestamp() }, { merge: true })
+  calendarSaveInFlight = true
+  try {
+    await setDoc(target, { events: events.value, updatedAt: serverTimestamp() }, { merge: true })
+  } catch (error) {
+    console.error('[Couple Calendar] Unable to save calendar:', error)
+    pairingError.value = '行程暫時無法儲存，請稍後再試。'
+  } finally {
+    calendarSaveInFlight = false
+    if (calendarSaveQueued) {
+      calendarSaveQueued = false
+      requestCalendarSave()
+    }
+  }
 }
 async function signInWithGoogle() {
   authError.value = ''; authSubmitting.value = true
@@ -512,7 +536,7 @@ function startCalendarSync(id: string) {
     savedProfile.value.togetherColor = profile.togetherColor
     const birthdayChanged = syncBirthdayEvent()
     calendarReady.value = true
-    nextTick(() => { applyingRemoteData = false; if (birthdayChanged) void saveCalendar() })
+    nextTick(() => { applyingRemoteData = false; if (birthdayChanged) requestCalendarSave() })
   }, () => { pairingError.value = '讀取共享日曆失敗，請確認 Firestore Rules 已發布。' })
 }
 
@@ -538,7 +562,10 @@ onMounted(() => {
     })
   })
 })
-onUnmounted(() => { stopCalendarSync?.(); stopProfileSync?.(); stopAuthListener?.() })
+onUnmounted(() => {
+  if (calendarSaveTimer) clearTimeout(calendarSaveTimer)
+  stopCalendarSync?.(); stopProfileSync?.(); stopAuthListener?.()
+})
 </script>
 
 <style scoped lang="scss">
