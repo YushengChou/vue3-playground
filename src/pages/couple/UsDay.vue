@@ -1037,6 +1037,7 @@ $surface: #fff;
 .calendar-app {
   min-height:100vh;
   padding:24px max(12px,calc((100% - 680px)/2));
+  overflow-x:clip;
   background:radial-gradient(circle at top right,#ffe3ee,transparent 31rem),#fff9fa;
   color:#3f2731;
   font-family:ui-rounded,"SF Pro Rounded","Noto Sans TC",sans-serif
@@ -1308,6 +1309,7 @@ $surface: #fff;
   animation:modal-fade-in .18s ease-out both
 }
 .composer {
+  box-sizing:border-box;
   width:100%;
   max-width:680px;
   max-height:calc(100dvh - 24px);
@@ -1338,6 +1340,7 @@ $surface: #fff;
   font-weight:800
 }
 .composer input,.composer select {
+  box-sizing:border-box;
   width:100%;
   padding:12px;
   border:1px solid #f2dce4;
@@ -1349,9 +1352,10 @@ $surface: #fff;
 }
 .field-row {
   display:grid;
-  grid-template-columns:1fr 1fr;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
   gap:12px
 }
+.field-row>* { min-width:0 }
 .field-row.is-disabled {
   opacity:.45
 }
@@ -1717,6 +1721,7 @@ $surface: #fff;
   padding-bottom:82px
 }
 .settings-card {
+  box-sizing:border-box;
   padding:22px;
   border:1px solid #e5e5e5;
   border-radius:22px;
@@ -1756,6 +1761,7 @@ $surface: #fff;
   font-weight:800
 }
 .settings-card input {
+  box-sizing:border-box;
   width:100%;
   padding:12px;
   border:1px solid #d4d4d4;
