@@ -100,10 +100,10 @@
       </div>
       <div v-if="selectedHoliday" class="holiday-banner">🇹🇼 {{ selectedHoliday }} · 政府機關放假日</div>
       <div v-if="selectedEvents.length" class="event-list">
-        <article v-for="event in selectedEvents" :key="event.id" class="event-row" :class="event.kind" :style="eventRowStyle(event.kind, event.ownerId)">
+        <article v-for="event in selectedEvents" :key="event.id" class="event-row event-row--editable" :class="event.kind" :style="eventRowStyle(event.kind, event.ownerId)" role="button" tabindex="0" @click="openEventEditor(event)" @keydown.enter="openEventEditor(event)" @keydown.space.prevent="openEventEditor(event)">
           <div class="event-mark" />
           <div class="event-detail"><p>{{ event.title }}</p><span>{{ kindLabel(event) }} · {{ eventDateText(event) }} · {{ event.allDay ? '全天' : eventTimeText(event) }}</span></div>
-          <button type="button" class="delete" :aria-label="`刪除 ${event.title}`" @click="deleteConfirmId = event.id">×</button>
+          <button type="button" class="delete" :aria-label="`刪除 ${event.title}`" @click.stop="deleteConfirmId = event.id">×</button>
         </article>
       </div>
       <button v-else class="empty-day" type="button" @click="openComposer(selectedDate)">這天還沒有安排，點此新增 ✦</button>
@@ -180,9 +180,9 @@
     </nav>
     </template>
 
-    <div v-if="composerOpen" class="modal-backdrop" @click.self="composerOpen = false">
-      <form class="composer" @submit.prevent="saveEvent">
-        <div class="composer-heading"><div><p class="eyebrow">NEW PLAN</p><h2>新增一個約定</h2></div><button type="button" @click="composerOpen = false">×</button></div>
+    <div v-if="composerOpen" class="modal-backdrop" @click.self="closeComposer">
+      <form class="composer" @submit.prevent="requestEventSave">
+        <div class="composer-heading"><div><p class="eyebrow">{{ editingEventId ? 'EDIT PLAN' : 'NEW PLAN' }}</p><h2>{{ editingEventId ? '編輯行程' : '新增一個約定' }}</h2></div><button type="button" @click="closeComposer">×</button></div>
         <label>名稱<input v-model.trim="draft.title" required maxlength="60" placeholder="例如：週末約會" /></label>
         <div class="field-row date-row">
           <label>開始日期<span class="date-control"><span aria-hidden="true">{{ compactDate(draft.date) }}</span><input v-model="draft.date" required type="date" aria-label="開始日期" /></span></label>
@@ -202,7 +202,7 @@
           </label>
         </div>
         <label>類型<select v-model="draft.kind"><option value="together">一起</option><option value="mine">我的行程</option><option value="partner">{{ partnerName() }}的行程</option><option value="anniversary">紀念日（每年重複）</option></select></label>
-        <button class="save" type="submit">儲存行程</button>
+        <button class="save" type="submit">{{ editingEventId ? '儲存變更' : '儲存行程' }}</button>
       </form>
     </div>
 
@@ -248,6 +248,14 @@
       </section>
     </div>
 
+    <div v-if="eventSaveConfirm" class="modal-backdrop" @click.self="eventSaveConfirm = false">
+      <section class="composer confirm-modal">
+        <p class="eyebrow">SAVE CHANGES</p><h2>確認儲存變更？</h2>
+        <p class="profile-copy">更新後會同步套用到這筆行程。</p>
+        <div class="confirm-actions"><button type="button" @click="eventSaveConfirm = false">繼續編輯</button><button class="confirm-logout" type="button" @click="confirmEventSave">確認儲存</button></div>
+      </section>
+    </div>
+
     <div v-if="unsavedProfileConfirm" class="modal-backdrop" @click.self="unsavedProfileConfirm = false">
       <section class="composer confirm-modal">
         <p class="eyebrow">UNSAVED CHANGES</p><h2>設定尚未儲存</h2>
@@ -290,6 +298,8 @@ const todayKey = dateKey(new Date())
 const selectedDate = ref(todayKey)
 const displayedMonth = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
 const composerOpen = ref(false)
+const editingEventId = ref('')
+const editingEvent = ref<CoupleEvent | null>(null)
 const profileOpen = ref(false)
 const profileConfigured = ref(false)
 const calendarId = ref('')
@@ -300,6 +310,7 @@ const inviteOpen = ref(false)
 const logoutConfirm = ref(false)
 const deleteConfirmId = ref('')
 const deleteWishConfirmId = ref('')
+const eventSaveConfirm = ref(false)
 const activeTab = ref<'home' | 'anniversaries' | 'wishlist' | 'settings'>('home')
 type Tab = typeof activeTab.value
 const pendingTab = ref<Tab | null>(null)
@@ -589,8 +600,29 @@ async function saveProfileAndSwitchTab() {
 }
 function openComposer(date: string, kind: EventKind = 'together') {
   schedulingWishId = ''
+  editingEventId.value = ''
+  editingEvent.value = null
   Object.assign(draft, freshDraft(date, kind))
   composerOpen.value = true
+}
+function openEventEditor(event: CoupleEvent) {
+  schedulingWishId = ''
+  editingEventId.value = event.id
+  editingEvent.value = event
+  Object.assign(draft, freshDraft(event.date, event.kind), {
+    title: event.title,
+    endDate: event.endDate ?? event.date,
+    time: event.time,
+    endTime: event.endTime ?? event.time,
+    allDay: event.allDay,
+  })
+  composerOpen.value = true
+}
+function closeComposer() {
+  composerOpen.value = false
+  eventSaveConfirm.value = false
+  editingEventId.value = ''
+  editingEvent.value = null
 }
 const hasOpenModal = computed(() => composerOpen.value
   || (profileOpen.value && !profileConfigured.value)
@@ -598,6 +630,7 @@ const hasOpenModal = computed(() => composerOpen.value
   || logoutConfirm.value
   || Boolean(deleteConfirmId.value)
   || Boolean(deleteWishConfirmId.value)
+  || eventSaveConfirm.value
   || unsavedProfileConfirm.value
   || Boolean(saveFailureMessage.value))
 watch(hasOpenModal, isOpen => {
@@ -649,20 +682,30 @@ function setDraftTime(field: 'time' | 'endTime', index: 0 | 1, event: Event) {
   draft[field] = `${parts[0]}:${parts[1]}`
   if (draft.date === draft.endDate && draft.endTime && draft.endTime < draft.time) draft.endTime = draft.time
 }
+function requestEventSave() {
+  if (editingEventId.value) eventSaveConfirm.value = true
+  else saveEvent()
+}
+function confirmEventSave() {
+  eventSaveConfirm.value = false
+  saveEvent()
+}
 function saveEvent() {
   if (!draft.endDate || draft.endDate < draft.date) draft.endDate = draft.date
-  const event: CoupleEvent = { ...draft, id: crypto.randomUUID() }
+  const event: CoupleEvent = { ...draft, id: editingEventId.value || crypto.randomUUID() }
   if (draft.kind === 'anniversary') {
     event.endDate = event.date
     event.recurring = 'yearly'
   }
-  if (draft.kind !== 'together' && draft.kind !== 'anniversary') event.ownerId = currentMemberId.value
-  events.value.push(event)
+  if (draft.kind !== 'together' && draft.kind !== 'anniversary') event.ownerId = editingEvent.value?.kind === draft.kind ? editingEvent.value.ownerId : currentMemberId.value
+  const existingIndex = events.value.findIndex(item => item.id === event.id)
+  if (existingIndex === -1) events.value.push(event)
+  else events.value.splice(existingIndex, 1, event)
   const scheduledWish = wishes.value.find(wish => wish.id === schedulingWishId)
   if (scheduledWish) scheduledWish.scheduledEventId = event.id
   schedulingWishId = ''
   requestCalendarSave()
-  selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); composerOpen.value = false
+  selectedDate.value = draft.date; displayedMonth.value = new Date(`${draft.date}T12:00:00`); closeComposer()
 }
 function removeEvent(id: string) {
   events.value = events.value.filter(event => event.id !== id)
@@ -1356,6 +1399,7 @@ $surface: #fff;
   border-radius:16px;
   background:#fffbfc
 }
+.event-row--editable { cursor:pointer }
 .event-mark {
   width:5px;
   height:34px;
