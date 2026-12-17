@@ -22,7 +22,7 @@
       <p class="guest-note">訪客資料只會保存在此裝置，不會同步給其他人。</p>
     </section>
   </main>
-  <main v-else class="calendar-app">
+  <main v-else class="calendar-app" :class="{ 'calendar-app--dark': theme === 'dark' }">
     <header class="topbar">
       <router-link v-if="showBackButton" class="back" to="/" aria-label="回到工具首頁">←</router-link>
       <div>
@@ -128,6 +128,13 @@
         </div>
         <label class="anniversary-color">紀念日顏色<input v-model="profile.anniversaryColor" type="color" /></label>
         <label class="anniversary-color">一起行程顏色<input v-model="profile.togetherColor" type="color" /></label>
+        <div class="theme-setting">
+          <div><strong>外觀模式</strong><span>切換淺色或深色介面</span></div>
+          <button type="button" :aria-label="`切換為${theme === 'light' ? '深色' : '淺色'}模式`" @click="toggleTheme">
+            <span aria-hidden="true">{{ theme === 'light' ? '🌙' : '☀️' }}</span>
+            {{ theme === 'light' ? '深色模式' : '淺色模式' }}
+          </button>
+        </div>
         <button v-if="!guestMode && !partnerMember" class="invite-from-settings" type="button" @click="openInvite">邀請對方加入</button>
         <button class="logout-from-settings" type="button" @click="logoutConfirm = true">{{ guestMode ? '登出' : '登出目前帳號' }}</button>
         <button class="save" type="submit">儲存設定</button>
@@ -258,6 +265,7 @@ type WishCategory = 'place' | 'food' | 'activity' | 'other'
 interface CoupleWish { id: string; title: string; category: WishCategory; location?: string; ownerId?: string; scheduledEventId?: string; completed?: boolean }
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
+const { theme, toggleTheme } = useTheme()
 const showBackButton = import.meta.env.DEV
 onBeforeRouteLeave((to) => {
   if (!showBackButton && to.path === '/') return false
@@ -1773,6 +1781,45 @@ $surface: #fff;
 .settings-card .anniversary-color input {
   justify-self:end;
 }
+.theme-setting {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin:2px 0 16px;
+  padding:14px;
+  border:1px solid #e5e5e5;
+  border-radius:14px;
+  background:#fafafa
+}
+.theme-setting strong,.theme-setting span {
+  display:block
+}
+.theme-setting strong {
+  color:#262626;
+  font-size:13px
+}
+.theme-setting div>span {
+  margin-top:3px;
+  color:#737373;
+  font-size:11px
+}
+.theme-setting button {
+  display:flex;
+  flex:none;
+  align-items:center;
+  gap:5px;
+  padding:9px 11px;
+  border:1px solid #d4d4d4;
+  border-radius:11px;
+  background:#fff;
+  color:#262626;
+  cursor:pointer;
+  font:inherit;
+  font-size:12px;
+  font-weight:800
+}
+.theme-setting button:hover { background:#f5f5f5 }
 .wishlist-page {
   padding:4px 0 88px
 }
@@ -2061,4 +2108,31 @@ $surface: #fff;
 .invite-modal {
   max-width:420px
 }
+
+.calendar-app--dark { background:radial-gradient(circle at top right,#3b2530,transparent 31rem),#171217; color:#f5edf1 }
+.calendar-app--dark .back,.calendar-app--dark .calendar-card,.calendar-app--dark .agenda,.calendar-app--dark .composer,.calendar-app--dark .settings-card,.calendar-app--dark .pairing-card { border-color:#453840; background:#241d22; box-shadow:0 10px 28px #00000030 }
+.calendar-app--dark .back { color:#f5edf1; background:#302730 }
+.calendar-app--dark .eyebrow,.calendar-app--dark .weekdays,.calendar-app--dark .event-detail span,.calendar-app--dark .local-note,.calendar-app--dark .profile-copy,.calendar-app--dark .wishlist-heading>p:last-child { color:#b9a8b0 }
+.calendar-app--dark .topbar h1,.calendar-app--dark .settings-card h2,.calendar-app--dark .pairing-card h2,.calendar-app--dark .theme-setting strong { color:#fff }
+.calendar-app--dark .month-heading button,.calendar-app--dark .small-add,.calendar-app--dark .composer-heading button { background:#3a2f37; color:#f5edf1 }
+.calendar-app--dark .day-cell { color:#f4e8ee }
+.calendar-app--dark .day-cell.selected { background:#493542; color:#fff }
+.calendar-app--dark .day-cell.muted,.calendar-app--dark .day-cell.muted.holiday:not(.today),.calendar-app--dark .day-cell.muted .holiday-name { color:#756772 }
+.calendar-app--dark .event-row,.calendar-app--dark .empty-day,.calendar-app--dark .theme-setting { border-color:#493b44; background:#30262d; color:#f5edf1 }
+.calendar-app--dark .wish-detail h3 { color:#f5edf1 }
+.calendar-app--dark .wish-row.completed .wish-detail h3 { color:#91818b }
+.calendar-app--dark .empty-day { color:#d8c4ce }
+.calendar-app--dark .event-more { border-color:#5d4e58; background:#30262d; color:#d8c4ce }
+.calendar-app--dark .holiday-banner { border-color:#5d4e58; background:#30262d; color:#e6d8df }
+.calendar-app--dark .composer input,.calendar-app--dark .composer select,.calendar-app--dark .settings-card input,.calendar-app--dark .wish-create input,.calendar-app--dark .join-form input { border-color:#5d4e58; background:#30262d; color:#fff; color-scheme:dark }
+.calendar-app--dark .composer label,.calendar-app--dark .settings-card label,.calendar-app--dark .pairing-card>p:not(.eyebrow):not(.auth-error),.calendar-app--dark .join-form { color:#d8c4ce }
+.calendar-app--dark .theme-setting div>span { color:#b9a8b0 }
+.calendar-app--dark .theme-setting button,.calendar-app--dark .invite-from-settings { border-color:#6b5964; background:#241d22; color:#fff }
+.calendar-app--dark .theme-setting button:hover { background:#3a2f37 }
+.calendar-app--dark .logout-from-settings { border-color:#f87171; background:#241d22; color:#fca5a5 }
+.calendar-app--dark .invite-result { background:#30262d }
+.calendar-app--dark .join-form { border-color:#493b44 }
+.calendar-app--dark .bottom-tabs { border-color:#453840; background:#241d22 }
+.calendar-app--dark .bottom-tabs button { color:#b9a8b0 }
+.calendar-app--dark .bottom-tabs button.active { background:#3a2f37; color:#fff }
 </style>
