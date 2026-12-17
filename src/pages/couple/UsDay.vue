@@ -8,9 +8,9 @@
     <h1>UsDay</h1>
     <p>載入中…</p>
   </main>
-  <main v-else-if="!user && !guestMode" class="auth-page">
+  <main v-else-if="!user && !guestMode" class="auth-page" :class="{ 'auth-page--dark': theme === 'dark' }">
     <section class="auth-card">
-      <span class="auth-heart" aria-hidden="true">♥</span>
+      <img class="auth-heart" src="/icons/icon-180.png" alt="" aria-hidden="true" />
       <p class="eyebrow">SHARED CALENDAR</p>
       <h1>把你們的重要日子<br>留在 UsDay</h1>
       <p>和另一半同步行程、紀念日與生日；重要的約定不再錯過。</p>
@@ -950,15 +950,11 @@ $surface: #fff;
   line-height:1.6
 }
 .auth-heart {
-  display:grid;
   width:42px;
   height:42px;
   margin-bottom:18px;
   border-radius:14px;
-  place-items:center;
-  background:#ffedd5;
-  color:#f97316;
-  font-size:23px
+  box-shadow:0 6px 16px #8b5cf630
 }
 .auth-perks {
   display:grid;
@@ -1034,6 +1030,32 @@ $surface: #fff;
   color:#b91c1c!important;
   font-size:12px!important
 }
+.auth-page--dark {
+  background:radial-gradient(circle at 50% 12%,#4c2f47,transparent 22rem),#171217;
+  color:#f5edf1
+}
+.auth-page--dark .auth-card {
+  border-color:#543e4c;
+  background:#241d22;
+  box-shadow:0 16px 40px #00000050
+}
+.auth-page--dark .auth-card>p:not(.eyebrow):not(.auth-error),
+.auth-page--dark .guest-note,
+.auth-page--dark .auth-divider { color:#b9a8b0!important }
+.auth-page--dark .auth-perks { color:#e8b6ca }
+.auth-page--dark .google-login {
+  border-color:#5d4e58;
+  background:#30262d;
+  color:#f5edf1
+}
+.auth-page--dark .google-login span { background:#f5edf1 }
+.auth-page--dark .auth-divider::before,.auth-page--dark .auth-divider::after { background:#493b44 }
+.auth-page--dark .guest-login {
+  border-color:#a35675;
+  background:#382630;
+  color:#f6c1d5
+}
+.auth-page--dark .guest-login:hover { background:#49313e }
 .calendar-app {
   min-height:100vh;
   padding:24px max(12px,calc((100% - 680px)/2));
