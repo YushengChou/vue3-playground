@@ -113,7 +113,7 @@
     </template>
 
     <section v-if="activeTab === 'settings'" class="settings-page">
-      <form class="settings-card" @submit.prevent="saveProfile">
+      <form class="settings-card" @focusin="lockSettingsScroll" @focusout="unlockSettingsScrollIfNeeded" @submit.prevent="saveProfile">
         <p class="eyebrow">SETTINGS</p><h2>設定</h2>
         <p class="profile-copy">名稱、生日與顏色會顯示在行程上。</p>
         <p v-if="profileSaveError" class="profile-save-error" role="alert">{{ profileSaveError }}</p>
@@ -184,10 +184,21 @@
       <form class="composer" @submit.prevent="saveEvent">
         <div class="composer-heading"><div><p class="eyebrow">NEW PLAN</p><h2>新增一個約定</h2></div><button type="button" @click="composerOpen = false">×</button></div>
         <label>名稱<input v-model.trim="draft.title" required maxlength="60" placeholder="例如：週末約會" /></label>
-        <div class="field-row"><label>開始日期<input v-model="draft.date" required type="date" /></label><label>結束日期<input v-model="draft.endDate" :min="draft.date" required type="date" /></label></div>
+        <div class="field-row date-row"><label>開始日期<input v-model="draft.date" required type="date" /></label><label>結束日期<input v-model="draft.endDate" :min="draft.date" required type="date" /></label></div>
         <label class="check"><input v-model="draft.allDay" type="checkbox" /> 全天行程</label>
-        <div class="field-row" :class="{ 'is-disabled': draft.allDay }"><label>開始時間<input v-model="draft.time" :disabled="draft.allDay" required type="time" /></label><label>結束時間<input v-model="draft.endTime" :disabled="draft.allDay" :min="draft.date === draft.endDate ? draft.time : undefined" required type="time" /></label></div>
-        <label>類型<select v-model="draft.kind"><option value="together">一起</option><option value="mine">{{ profile.mineName }}的行程</option><option value="partner">{{ partnerName() }}的行程</option><option value="anniversary">紀念日（每年重複）</option></select></label>
+        <div class="field-row" :class="{ 'is-disabled': draft.allDay }">
+          <label>開始時間
+            <div class="time-picker">
+              <select :value="timePart(draft.time, 0)" :disabled="draft.allDay" aria-label="開始小時" @change="setDraftTime('time', 0, $event)"><option v-for="hour in timeHours" :key="hour" :value="hour">{{ hour }}</option></select><span>:</span><select :value="timePart(draft.time, 1)" :disabled="draft.allDay" aria-label="開始分鐘" @change="setDraftTime('time', 1, $event)"><option v-for="minute in timeMinutes" :key="minute" :value="minute">{{ minute }}</option></select>
+            </div>
+          </label>
+          <label>結束時間
+            <div class="time-picker">
+              <select :value="timePart(draft.endTime, 0)" :disabled="draft.allDay" aria-label="結束小時" @change="setDraftTime('endTime', 0, $event)"><option v-for="hour in endTimeHours" :key="hour" :value="hour">{{ hour }}</option></select><span>:</span><select :value="timePart(draft.endTime, 1)" :disabled="draft.allDay" aria-label="結束分鐘" @change="setDraftTime('endTime', 1, $event)"><option v-for="minute in endTimeMinutes" :key="minute" :value="minute">{{ minute }}</option></select>
+            </div>
+          </label>
+        </div>
+        <label>類型<select v-model="draft.kind"><option value="together">一起</option><option value="mine">我的行程</option><option value="partner">{{ partnerName() }}的行程</option><option value="anniversary">紀念日（每年重複）</option></select></label>
         <button class="save" type="submit">儲存行程</button>
       </form>
     </div>
@@ -309,6 +320,11 @@ let calendarSaveWarningTimer: ReturnType<typeof setTimeout> | undefined
 let calendarSaveInFlight = false
 let calendarSaveQueued = false
 let previousBodyOverflow = ''
+let settingsScrollLocked = false
+let settingsScrollY = 0
+let previousBodyPosition = ''
+let previousBodyTop = ''
+let previousBodyWidth = ''
 const calendarReady = ref(false)
 interface CoupleProfile { mineName: string; birthday: string; partnerName: string; mineColor: string; partnerColor: string; togetherColor: string; anniversaryColor: string }
 const defaultProfile = (): CoupleProfile => ({ mineName: '', birthday: '', partnerName: '對方', mineColor: '#60a5fa', partnerColor: '#a78bfa', togetherColor: '#fdba74', anniversaryColor: '#737373' })
@@ -317,6 +333,10 @@ const savedProfile = ref({ mineName: '', birthday: '', mineColor: profile.mineCo
 const profileHasUnsavedChanges = computed(() => profile.mineName !== savedProfile.value.mineName || profile.birthday !== savedProfile.value.birthday || profile.mineColor !== savedProfile.value.mineColor || profile.anniversaryColor !== savedProfile.value.anniversaryColor || profile.togetherColor !== savedProfile.value.togetherColor)
 const freshDraft = (date = todayKey, kind: EventKind = 'together'): Omit<CoupleEvent, 'id'> => ({ title: '', date, endDate: date, time: '08:00', endTime: '20:00', allDay: false, kind })
 const draft = reactive(freshDraft())
+const timeHours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'))
+const endTimeHours = [...timeHours, '24']
+const timeMinutes = Array.from({ length: 60 }, (_, minute) => String(minute).padStart(2, '0'))
+const endTimeMinutes = computed(() => timePart(draft.endTime, 0) === '24' ? ['00'] : timeMinutes)
 watch(() => draft.date, startDate => {
   if (!draft.endDate || draft.endDate < startDate) draft.endDate = startDate
 })
@@ -585,6 +605,43 @@ watch(hasOpenModal, isOpen => {
     document.body.style.overflow = previousBodyOverflow
   }
 })
+function lockSettingsScroll() {
+  // Mobile Safari can pass a drag on a focused field through to the document.
+  // Fixing the body keeps the settings behind the keyboard in place.
+  if (settingsScrollLocked || hasOpenModal.value) return
+  settingsScrollLocked = true
+  settingsScrollY = window.scrollY
+  previousBodyPosition = document.body.style.position
+  previousBodyTop = document.body.style.top
+  previousBodyWidth = document.body.style.width
+  document.body.style.position = 'fixed'
+  document.body.style.top = `-${settingsScrollY}px`
+  document.body.style.width = '100%'
+}
+function unlockSettingsScroll() {
+  if (!settingsScrollLocked) return
+  settingsScrollLocked = false
+  document.body.style.position = previousBodyPosition
+  document.body.style.top = previousBodyTop
+  document.body.style.width = previousBodyWidth
+  window.scrollTo(0, settingsScrollY)
+}
+function unlockSettingsScrollIfNeeded() {
+  window.setTimeout(() => {
+    const settings = document.querySelector('.settings-card')
+    if (!settings?.contains(document.activeElement)) unlockSettingsScroll()
+  })
+}
+function timePart(value: string | undefined, index: 0 | 1) {
+  return (value ?? '00:00').split(':')[index] ?? '00'
+}
+function setDraftTime(field: 'time' | 'endTime', index: 0 | 1, event: Event) {
+  const parts = (draft[field] ?? '00:00').split(':')
+  parts[index] = (event.target as HTMLSelectElement).value
+  if (field === 'endTime' && parts[0] === '24') parts[1] = '00'
+  draft[field] = `${parts[0]}:${parts[1]}`
+  if (draft.date === draft.endDate && draft.endTime && draft.endTime < draft.time) draft.endTime = draft.time
+}
 function saveEvent() {
   if (!draft.endDate || draft.endDate < draft.date) draft.endDate = draft.date
   const event: CoupleEvent = { ...draft, id: crypto.randomUUID() }
@@ -848,6 +905,7 @@ onUnmounted(() => {
   if (calendarSaveTimer) clearTimeout(calendarSaveTimer)
   if (calendarSaveWarningTimer) clearTimeout(calendarSaveWarningTimer)
   document.body.style.overflow = previousBodyOverflow
+  unlockSettingsScroll()
   stopCalendarSync?.(); stopProfileSync?.(); stopAuthListener?.()
 })
 </script>
@@ -1377,6 +1435,7 @@ $surface: #fff;
 .composer input,.composer select {
   box-sizing:border-box;
   width:100%;
+  min-width:0;
   padding:12px;
   border:1px solid #f2dce4;
   border-radius:11px;
@@ -1391,6 +1450,20 @@ $surface: #fff;
   gap:12px
 }
 .field-row>* { min-width:0 }
+.date-row input[type=date] {
+  min-width:0;
+  padding-inline:6px;
+  font-size:14px;
+  letter-spacing:-.03em
+}
+.time-picker {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center;
+  gap:5px
+}
+.time-picker span { font-size:16px; line-height:1 }
+.time-picker select { min-width:0 }
 .field-row.is-disabled {
   opacity:.45
 }
@@ -1812,6 +1885,15 @@ $surface: #fff;
   min-width:40px;
   height:40px;
   padding:3px
+}
+/* iOS Safari zooms focused text controls below 16px, which can expose a
+   horizontal viewport scrollbar. Keep controls at the native mobile size. */
+@media (max-width:639px) {
+  .calendar-app input:not([type=color]),
+  .calendar-app select,
+  .calendar-app textarea {
+    font-size:16px
+  }
 }
 .settings-card .anniversary-color {
   display:grid;
