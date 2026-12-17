@@ -3,7 +3,7 @@
   <main v-if="!authReady || (!guestMode && user && (!pairingReady || (calendarId && !calendarReady)))" class="calendar-loading" aria-live="polite" aria-label="UsDay 載入中">
     <div class="loading-heart" aria-hidden="true">
       <span class="loading-ring" />
-      <svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.9-8.6a5.5 5.5 0 0 0-.1-7.8Z" /></svg>
+      <img src="/icons/icon-180.png" alt="" />
     </div>
     <h1>UsDay</h1>
     <p>載入中…</p>
@@ -25,7 +25,8 @@
   <main v-else class="calendar-app" :class="{ 'calendar-app--dark': theme === 'dark' }">
     <header class="topbar">
       <router-link v-if="showBackButton" class="back" to="/" aria-label="回到工具首頁">←</router-link>
-      <div>
+      <div class="brand">
+        <img src="/icons/icon-180.png" alt="" aria-hidden="true" />
         <h1>UsDay </h1>
       </div>
       <div class="top-actions"><button v-if="activeTab !== 'wishlist'" class="add-button" type="button" @click="openComposer(selectedDate, activeTab === 'anniversaries' ? 'anniversary' : 'together')">＋ <span>新增</span></button></div>
@@ -877,20 +878,20 @@ $surface: #fff;
   margin-bottom:4px;
   place-items:center
 }
-.loading-heart svg {
+.loading-heart img {
   position:relative;
   z-index:1;
-  width:42px;
-  fill:#fb923c;
-  stroke:#fff;
-  stroke-width:1.5;
-  animation:heart-beat 1.15s ease-in-out infinite
+  width:58px;
+  height:58px;
+  border-radius:17px;
+  box-shadow:0 10px 22px #8b5cf640;
+  animation:icon-float 1.7s ease-in-out infinite
 }
 .loading-ring {
   position:absolute;
   inset:8px;
-  border:2px solid #fed7aa;
-  border-top-color:#fb923c;
+  border:2px solid #ddd6fe;
+  border-top-color:#8b5cf6;
   border-radius:50%;
   animation:loading-spin 1.3s linear infinite
 }
@@ -906,13 +907,12 @@ $surface: #fff;
   font-weight:700
 }
 @keyframes loading-spin { to { transform:rotate(360deg) } }
-@keyframes heart-beat {
-  0%,100% { transform:scale(1) }
-  40% { transform:scale(1.13) }
-  60% { transform:scale(.98) }
+@keyframes icon-float {
+  0%,100% { transform:translateY(0) scale(1) }
+  50% { transform:translateY(-5px) scale(1.05) }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading-heart svg,.loading-ring { animation:none }
+  .loading-heart img,.loading-ring { animation:none }
 }
 .calendar-page-enter-active {
   transition:opacity .35s ease-out,transform .35s ease-out
@@ -1067,6 +1067,19 @@ $surface: #fff;
   flex:1;
   margin-left:14px
 }
+.topbar>.brand {
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.topbar>.brand img {
+  width:38px;
+  height:38px;
+  flex:none;
+  border-radius:11px;
+  box-shadow:0 4px 12px #00000014
+}
+.topbar>.brand h1 { margin:0 }
 .eyebrow {
   margin:0 0 5px;
   color:#c47790;
