@@ -529,7 +529,7 @@ async function saveProfile() {
     savedProfile.value = { mineName: own.name, birthday: own.birthday, mineColor: own.color, anniversaryColor: own.anniversaryColor, togetherColor }
     return true
   } catch (error: any) {
-    console.error('[Couple Calendar] Unable to save profile:', error)
+    console.error('[UsDay] Unable to save profile:', error)
     profileSaveError.value = error?.code === 'resource-exhausted'
       ? '目前同步額度已滿，設定尚未儲存；請稍後再試。'
       : '設定儲存失敗，請確認網路後再試。'
@@ -636,7 +636,7 @@ async function saveCalendar() {
       updatedAt: serverTimestamp(),
     }, { merge: true })
   } catch (error) {
-    console.error('[Couple Calendar] Unable to save calendar:', error)
+    console.error('[UsDay] Unable to save calendar:', error)
     pairingError.value = '行程暫時無法儲存，請稍後再試。'
     showSaveFailure(error)
   } finally {
@@ -667,11 +667,11 @@ async function signInWithGoogle() {
   authError.value = ''; authSubmitting.value = true
   try {
     const result = await googleLogin()
-    console.info('[Couple Calendar] Google sign-in request completed:', result ? 'popup succeeded' : 'redirect started')
+    console.info('[UsDay] Google sign-in request completed:', result ? 'popup succeeded' : 'redirect started')
   }
   catch (error: any) {
     const code = error?.code as string
-    console.error('[Couple Calendar] Google sign-in failed:', error)
+    console.error('[UsDay] Google sign-in failed:', error)
     authError.value = code === 'auth/unauthorized-domain'
       ? '此網站網域尚未加入 Firebase 的 Authorized domains。'
       : code === 'auth/popup-blocked'
@@ -804,7 +804,7 @@ function startCalendarSync(id: string) {
     calendarReady.value = true
     nextTick(() => { applyingRemoteData = false; if (birthdayChanged) requestCalendarSave() })
   }, error => {
-    console.error('[Couple Calendar] Unable to read calendar:', error)
+    console.error('[UsDay] Unable to read calendar:', error)
     pairingError.value = '讀取共享日曆失敗，請確認 Firestore Rules 已發布。'
     showSaveFailure(error)
   })
@@ -812,7 +812,7 @@ function startCalendarSync(id: string) {
 
 onMounted(() => {
   stopAuthListener = onAuthStateChanged(auth, currentUser => {
-    console.info('[Couple Calendar] Firebase auth state:', currentUser?.isAnonymous ? 'anonymous' : currentUser?.uid ?? 'signed out')
+    console.info('[UsDay] Firebase auth state:', currentUser?.isAnonymous ? 'anonymous' : currentUser?.uid ?? 'signed out')
     const signedInUser = currentUser?.isAnonymous ? null : currentUser
     stopCalendarSync?.(); stopProfileSync?.(); activeCalendarId = ''; calendarReady.value = false; calendarId.value = ''; pairingReady.value = false; events.value = []; wishes.value = []; user.value = signedInUser; authReady.value = true
     Object.assign(profile, defaultProfile())

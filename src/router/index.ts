@@ -16,7 +16,7 @@ const routes = [
   { path: '/banqi', component: () => import('@/pages/common/Banqi.vue'), meta: { title: '象棋暗棋' } },
   { path: '/location', component: () => import('@/pages/common/LocationDemo.vue'), meta: { title: '定位功能' } },
   { path: '/location-joystick', component: () => import('@/pages/common/LocationJoystick.vue'), meta: { title: '位置模擬器' } },
-  { path: '/couple-calendar', component: () => import('@/pages/couple/CoupleCalendar.vue'), meta: { title: 'UsDay' } },
+  { path: '/usday', component: () => import('@/pages/couple/UsDay.vue'), meta: { title: 'UsDay' } },
   { path: '/btn-naughty', component: () => import('@/pages/common/BtnNaughtyDemo.vue'), meta: { title: '調皮的按鈕' } },
   // Catch-all route to redirect back to home
   { path: '/:pathMatch(.*)*', redirect: '/' }

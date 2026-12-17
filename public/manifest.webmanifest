@@ -1,10 +1,10 @@
 {
   "id": "./",
-  "name": "UsDay｜Couple Calendar",
+  "name": "UsDay",
   "short_name": "UsDay",
   "description": "兩個人的共享行程與紀念日",
   "lang": "zh-Hant",
-  "start_url": "./#/couple-calendar",
+  "start_url": "./#/usday",
   "scope": "./",
   "display": "standalone",
   "background_color": "#fafafa",
