@@ -184,7 +184,10 @@
       <form class="composer" @submit.prevent="saveEvent">
         <div class="composer-heading"><div><p class="eyebrow">NEW PLAN</p><h2>新增一個約定</h2></div><button type="button" @click="composerOpen = false">×</button></div>
         <label>名稱<input v-model.trim="draft.title" required maxlength="60" placeholder="例如：週末約會" /></label>
-        <div class="field-row date-row"><label>開始日期<input v-model="draft.date" required type="date" /></label><label>結束日期<input v-model="draft.endDate" :min="draft.date" required type="date" /></label></div>
+        <div class="field-row date-row">
+          <label>開始日期<span class="date-control"><span aria-hidden="true">{{ compactDate(draft.date) }}</span><input v-model="draft.date" required type="date" aria-label="開始日期" /></span></label>
+          <label>結束日期<span class="date-control"><span aria-hidden="true">{{ compactDate(draft.endDate) }}</span><input v-model="draft.endDate" :min="draft.date" required type="date" aria-label="結束日期" /></span></label>
+        </div>
         <label class="check"><input v-model="draft.allDay" type="checkbox" /> 全天行程</label>
         <div class="field-row" :class="{ 'is-disabled': draft.allDay }">
           <label>開始時間
@@ -634,6 +637,10 @@ function unlockSettingsScrollIfNeeded() {
 }
 function timePart(value: string | undefined, index: 0 | 1) {
   return (value ?? '00:00').split(':')[index] ?? '00'
+}
+function compactDate(value: string | undefined) {
+  const [year, month, day] = (value ?? '').split('-')
+  return year && month && day ? `${year}/${month}/${day}` : '選擇日期'
 }
 function setDraftTime(field: 'time' | 'endTime', index: 0 | 1, event: Event) {
   const parts = (draft[field] ?? '00:00').split(':')
@@ -1432,7 +1439,7 @@ $surface: #fff;
   font-size:12px;
   font-weight:800
 }
-.composer input,.composer select {
+.composer input,.composer select,.date-control {
   box-sizing:border-box;
   width:100%;
   min-width:0;
@@ -1450,11 +1457,32 @@ $surface: #fff;
   gap:12px
 }
 .field-row>* { min-width:0 }
-.date-row input[type=date] {
+.date-control {
+  position:relative;
+  display:flex;
   min-width:0;
-  padding-inline:6px;
+  min-height:44px;
+  align-items:center;
+  padding:12px 10px;
+  border:1px solid #f2dce4;
+  border-radius:11px;
+  background:#fff8fa;
+  color:#4d3340;
   font-size:14px;
-  letter-spacing:-.03em
+  letter-spacing:-.03em;
+  line-height:1;
+  white-space:nowrap
+}
+.date-control>input[type=date] {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  min-width:0;
+  padding:0;
+  border:0;
+  opacity:.01;
+  cursor:pointer
 }
 .time-picker {
   display:grid;
@@ -1750,7 +1778,7 @@ $surface: #fff;
   background:#fafafa;
   color:#525252
 }
-.composer input,.composer select {
+.composer input,.composer select,.date-control {
   border-color:#d4d4d4;
   background:#fafafa;
   color:#262626
@@ -2247,7 +2275,7 @@ $surface: #fff;
 .calendar-app--dark .empty-day { color:#d8c4ce }
 .calendar-app--dark .event-more { border-color:#5d4e58; background:#30262d; color:#d8c4ce }
 .calendar-app--dark .holiday-banner { border-color:#5d4e58; background:#30262d; color:#e6d8df }
-.calendar-app--dark .composer input,.calendar-app--dark .composer select,.calendar-app--dark .settings-card input,.calendar-app--dark .wish-create input,.calendar-app--dark .join-form input { border-color:#5d4e58; background:#30262d; color:#fff; color-scheme:dark }
+.calendar-app--dark .composer input,.calendar-app--dark .composer select,.calendar-app--dark .date-control,.calendar-app--dark .settings-card input,.calendar-app--dark .wish-create input,.calendar-app--dark .join-form input { border-color:#5d4e58; background:#30262d; color:#fff; color-scheme:dark }
 .calendar-app--dark .composer label,.calendar-app--dark .settings-card label,.calendar-app--dark .pairing-card>p:not(.eyebrow):not(.auth-error),.calendar-app--dark .join-form { color:#d8c4ce }
 .calendar-app--dark .theme-setting div>span { color:#b9a8b0 }
 .calendar-app--dark .theme-setting button,.calendar-app--dark .invite-from-settings { border-color:#6b5964; background:#241d22; color:#fff }
