@@ -225,11 +225,12 @@
       <form class="composer sticker-composer" @submit.prevent="saveSticker">
         <div class="composer-heading"><div><p class="eyebrow">PHOTO STICKER</p><h2>把回憶貼在日曆上</h2></div><button type="button" @click="closeStickerComposer">×</button></div>
         <p class="profile-copy">選擇一張照片貼到 {{ compactDate(stickerDate) }}。</p>
-        <label class="sticker-upload-control">選擇照片<input accept="image/jpeg,image/png,image/webp" type="file" @change="selectStickerFile" /></label>
+        <label class="sticker-upload-control">選擇照片<input accept="image/jpeg,image/png,image/webp" :disabled="stickerUploading" type="file" @change="selectStickerFile" /></label>
         <p class="sticker-upload-note">支援 JPG、PNG、WebP；單張最大 3 MB。</p>
         <p v-if="stickerError" class="profile-save-error" role="alert">{{ stickerError }}</p>
         <div v-if="stickerPreviewUrl" class="sticker-preview"><img :src="stickerPreviewUrl" alt="貼圖預覽" /></div>
-        <button class="save" :disabled="!stickerFile || stickerUploading" type="submit">{{ stickerUploading ? '正在上傳與去背…' : '建立貼圖' }}</button>
+        <div v-if="stickerUploading" class="sticker-processing" aria-live="polite"><span class="sticker-spinner" aria-hidden="true" /><div><strong>正在製作貼圖</strong><p>請稍候幾秒...</p></div></div>
+        <button class="save" :disabled="!stickerFile || stickerUploading" type="submit">{{ stickerUploading ? '正在上傳…' : '建立貼圖' }}</button>
       </form>
     </div>
 
@@ -444,8 +445,9 @@ const anniversaries = computed(() => events.value.filter(event => event.kind ===
 function eventsFor(key: string) { return events.value.filter(event => repeatsYearly(event) ? key.slice(5) === event.date.slice(5) : key >= event.date && key <= (event.endDate ?? event.date)) }
 function stickersFor(key: string) { return stickers.value.filter(sticker => sticker.date === key) }
 function stickerImageUrl(sticker: CalendarSticker) {
-  return sticker.sourceUrl.replace('/image/upload/', '/image/upload/e_background_removal/f_auto,q_auto/')
+  return backgroundRemovedUrl(sticker.sourceUrl)
 }
+function backgroundRemovedUrl(sourceUrl: string) { return sourceUrl.replace('/image/upload/', '/image/upload/e_background_removal/f_auto,q_auto/') }
 function stickerStyle(sticker: CalendarSticker, index = 0) {
   return { left: `${sticker.x}%`, top: `${sticker.y}%`, '--sticker-scale': sticker.scale, '--sticker-delay': `${index * 55}ms` }
 }
@@ -544,6 +546,20 @@ function selectStickerFile(event: Event) {
   stickerFile.value = file
   stickerPreviewUrl.value = URL.createObjectURL(file)
 }
+function waitForBackgroundRemoval(sourceUrl: string, attempt = 0): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve()
+    image.onerror = () => {
+      if (attempt >= 12) {
+        reject(new Error('去背處理時間較長，請稍後再試一次。'))
+        return
+      }
+      window.setTimeout(() => { void waitForBackgroundRemoval(sourceUrl, attempt + 1).then(resolve).catch(reject) }, 1500)
+    }
+    image.src = `${backgroundRemovedUrl(sourceUrl)}?processing=${Date.now()}`
+  })
+}
 async function saveSticker() {
   if (!stickerFile.value || stickerUploading.value) return
   if (!cloudinaryCloudName || !cloudinaryUploadPreset) {
@@ -559,6 +575,7 @@ async function saveSticker() {
     const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudinaryCloudName}/image/upload`, { method: 'POST', body })
     const result = await response.json() as { public_id?: string; secure_url?: string; error?: { message?: string } }
     if (!response.ok || !result.public_id || !result.secure_url) throw new Error(result.error?.message ?? '照片上傳失敗')
+    await waitForBackgroundRemoval(result.secure_url)
     const sticker: CalendarSticker = { id: crypto.randomUUID(), date: stickerDate.value, publicId: result.public_id, sourceUrl: result.secure_url, x: 50, y: 54, scale: 1 }
     stickers.value.push(sticker)
     selectedStickerId.value = sticker.id
@@ -2133,6 +2150,37 @@ $surface: #fff;
   max-height:220px;
   object-fit:contain
 }
+.sticker-processing {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin:0 0 18px;
+  padding:13px;
+  border:1px solid #d4d4d4;
+  border-radius:14px;
+  background:#fafafa;
+  color:#404040
+}
+.sticker-processing strong {
+  display:block;
+  font-size:13px
+}
+.sticker-processing p {
+  margin:3px 0 0;
+  color:#737373;
+  font-size:11px;
+  line-height:1.45
+}
+.sticker-spinner {
+  width:22px;
+  height:22px;
+  flex:none;
+  border:3px solid #d4d4d4;
+  border-top-color:#171717;
+  border-radius:50%;
+  animation:sticker-spin .8s linear infinite
+}
+@keyframes sticker-spin { to { transform:rotate(360deg) } }
 .profile-copy {
   margin:0 0 20px;
   color:#737373;
