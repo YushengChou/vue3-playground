@@ -1,6 +1,6 @@
 <template>
   <Transition name="calendar-page" mode="out-in">
-  <main v-if="!authReady || (!guestMode && user && (!pairingReady || (calendarId && !calendarReady)))" class="calendar-loading" aria-live="polite" aria-label="UsDay 載入中">
+  <main v-if="!authReady || (!guestMode && user && (!pairingReady || (calendarId && !calendarReady)))" class="calendar-loading" :class="{ 'calendar-loading--dark': theme === 'dark' }" aria-live="polite" aria-label="UsDay 載入中">
     <div class="loading-heart" aria-hidden="true">
       <span class="loading-ring" />
       <img src="/icons/icon-180.png" alt="" />
@@ -111,7 +111,7 @@
     <section class="agenda">
       <div class="section-heading">
         <div><p class="eyebrow">SELECTED DAY</p><h2>{{ selectedDateLabel }}</h2></div>
-        <div class="agenda-actions"><button v-if="selectedSticker" class="small-remove-sticker" type="button" @click="stickerDeleteConfirm = true">移除</button><button type="button" class="small-sticker" @click="openStickerComposer(selectedDate)">＋ 貼圖</button><button type="button" class="small-add" @click="openComposer(selectedDate)">＋</button></div>
+        <div class="agenda-actions"><button v-if="selectedSticker" class="small-remove-sticker" type="button" @click="stickerDeleteConfirm = true">移除</button><button class="small-sticker" :disabled="selectedDateHasSticker" :title="selectedDateHasSticker ? '每一天只能放一張貼圖' : undefined" type="button" @click="openStickerComposer(selectedDate)">＋ 貼圖</button><button type="button" class="small-add" @click="openComposer(selectedDate)">＋</button></div>
       </div>
       <div v-if="selectedHoliday" class="holiday-banner">🇹🇼 {{ selectedHoliday }} · 政府機關放假日</div>
       <div v-if="selectedEvents.length" class="event-list">
@@ -419,6 +419,7 @@ const currentMemberId = computed(() => user.value?.uid ?? (guestMode.value ? 'lo
 const partnerMember = computed(() => Object.entries(members.value).find(([id]) => id !== currentMemberId.value)?.[1] ?? null)
 const pendingWishes = computed(() => wishes.value.filter(wish => !wishIsCompleted(wish)))
 const selectedSticker = computed(() => stickers.value.find(sticker => sticker.id === selectedStickerId.value && sticker.date === selectedDate.value) ?? null)
+const selectedDateHasSticker = computed(() => stickersFor(selectedDate.value).length > 0)
 
 const monthLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'long' }).format(displayedMonth.value))
 const calendarDays = computed(() => {
@@ -521,6 +522,7 @@ function clearStickerDraft() {
   stickerError.value = ''
 }
 function openStickerComposer(date: string) {
+  if (stickersFor(date).length) return
   clearStickerDraft()
   stickerDate.value = date
   stickerComposerOpen.value = true
@@ -562,6 +564,10 @@ function waitForBackgroundRemoval(sourceUrl: string, attempt = 0): Promise<void>
 }
 async function saveSticker() {
   if (!stickerFile.value || stickerUploading.value) return
+  if (stickersFor(stickerDate.value).length) {
+    stickerError.value = '這一天已有貼圖，每一天只能放一張。'
+    return
+  }
   if (!cloudinaryCloudName || !cloudinaryUploadPreset) {
     stickerError.value = '尚未設定 Cloudinary 上傳資訊，請重新啟動網站後再試。'
     return
@@ -1205,15 +1211,15 @@ $surface: #fff;
 .loading-heart img {
   position:relative;
   z-index:1;
-  width:58px;
-  height:58px;
-  border-radius:17px;
+  width:26px;
+  height:26px;
+  border-radius:8px;
   box-shadow:0 10px 22px #8b5cf640;
   animation:icon-float 1.7s ease-in-out infinite
 }
 .loading-ring {
   position:absolute;
-  inset:8px;
+  inset:16px;
   border:2px solid #ddd6fe;
   border-top-color:#8b5cf6;
   border-radius:50%;
@@ -1230,6 +1236,12 @@ $surface: #fff;
   font-size:13px;
   font-weight:700
 }
+.calendar-loading--dark {
+  background:radial-gradient(circle at 50% 42%,#4c2f47,transparent 14rem),#171217;
+  color:#f5edf1
+}
+.calendar-loading--dark p { color:#b9a8b0 }
+.calendar-loading--dark .loading-ring { border-color:#5d4e58; border-top-color:#f5edf1 }
 @keyframes loading-spin { to { transform:rotate(360deg) } }
 @keyframes icon-float {
   0%,100% { transform:translateY(0) scale(1) }
@@ -1778,6 +1790,10 @@ $surface: #fff;
   font-size:15px;
   font-weight:800
 }
+.save:disabled {
+  cursor:not-allowed;
+  opacity:.45
+}
 @media(min-width:640px) {
   .calendar-app {
     padding-top:42px
@@ -2061,6 +2077,10 @@ $surface: #fff;
   font-size:12px;
   font-weight:800;
   padding:8px 10px
+}
+.small-sticker:disabled {
+  cursor:not-allowed;
+  opacity:.42
 }
 .small-remove-sticker {
   border-color:#fecaca;
@@ -2678,6 +2698,9 @@ $surface: #fff;
 .calendar-app--dark .holiday-banner { border-color:#5d4e58; background:#30262d; color:#e6d8df }
 .calendar-app--dark .composer input,.calendar-app--dark .composer select,.calendar-app--dark .date-control,.calendar-app--dark .settings-card input,.calendar-app--dark .wish-create input,.calendar-app--dark .join-form input { border-color:#5d4e58; background:#30262d; color:#fff; color-scheme:dark }
 .calendar-app--dark .composer label,.calendar-app--dark .settings-card label,.calendar-app--dark .pairing-card>p:not(.eyebrow):not(.auth-error),.calendar-app--dark .join-form { color:#d8c4ce }
+.calendar-app--dark .sticker-processing { border-color:#5d4e58; background:#30262d; color:#f5edf1 }
+.calendar-app--dark .sticker-processing p { color:#b9a8b0 }
+.calendar-app--dark .sticker-spinner { border-color:#5d4e58; border-top-color:#f5edf1 }
 .calendar-app--dark .theme-setting div>span { color:#b9a8b0 }
 .calendar-app--dark .theme-setting button,.calendar-app--dark .invite-from-settings { border-color:#6b5964; background:#241d22; color:#fff }
 .calendar-app--dark .theme-setting button:hover { background:#3a2f37 }
