@@ -88,6 +88,21 @@
           <span v-if="eventsFor(day.key).length" class="event-bars" :class="{ 'event-bars--scrollable': eventsFor(day.key).length > 2 }">
             <i v-for="event in eventsFor(day.key)" :key="event.id" :class="event.kind" :style="eventBarStyle(event, day.key)">{{ event.title }}</i>
           </span>
+          <span v-if="stickersFor(day.key).length" class="day-stickers" aria-label="當日貼圖">
+            <span
+              v-for="(sticker, index) in stickersFor(day.key)"
+              :key="`${sticker.id}-${stickerRevealVersion}`"
+              class="calendar-sticker"
+              :class="{ selected: selectedStickerId === sticker.id, 'stickers-hidden': stickersHidden, 'stickers-revealing': !stickersHidden }"
+              :style="stickerStyle(sticker, index)"
+              role="button"
+              tabindex="0"
+              :aria-label="`${day.key} 的照片貼圖`"
+              @click.stop="selectSticker(sticker)"
+              @keydown.enter.stop="selectSticker(sticker)"
+              @pointerdown.stop="beginStickerDrag($event, sticker)"
+            ><img :src="stickerImageUrl(sticker)" alt="" @error="retryStickerImage" /></span>
+          </span>
           <b v-if="eventsFor(day.key).length > 2" class="event-more">+{{ eventsFor(day.key).length - 2 }}</b>
         </button>
       </div>
@@ -96,7 +111,7 @@
     <section class="agenda">
       <div class="section-heading">
         <div><p class="eyebrow">SELECTED DAY</p><h2>{{ selectedDateLabel }}</h2></div>
-        <button type="button" class="small-add" @click="openComposer(selectedDate)">＋</button>
+        <div class="agenda-actions"><button type="button" class="small-sticker" @click="openStickerComposer(selectedDate)">＋ 貼圖</button><button type="button" class="small-add" @click="openComposer(selectedDate)">＋</button></div>
       </div>
       <div v-if="selectedHoliday" class="holiday-banner">🇹🇼 {{ selectedHoliday }} · 政府機關放假日</div>
       <div v-if="selectedEvents.length" class="event-list">
@@ -110,6 +125,7 @@
     </section>
 
     <p class="local-note">{{ guestMode ? '訪客試玩資料只儲存在這台裝置。' : '行程會同步儲存在你們共同的日曆中。' }}</p>
+    <button v-if="selectedStickerId" class="remove-sticker" type="button" @click="removeSelectedSticker">移除已選取的貼圖</button>
     </template>
 
     <section v-if="activeTab === 'settings'" class="settings-page">
@@ -206,6 +222,18 @@
       </form>
     </div>
 
+    <div v-if="stickerComposerOpen" class="modal-backdrop" @click.self="closeStickerComposer">
+      <form class="composer sticker-composer" @submit.prevent="saveSticker">
+        <div class="composer-heading"><div><p class="eyebrow">PHOTO STICKER</p><h2>把回憶貼在日曆上</h2></div><button type="button" @click="closeStickerComposer">×</button></div>
+        <p class="profile-copy">選擇一張照片，會自動去背並貼到 {{ compactDate(stickerDate) }}。</p>
+        <label class="sticker-upload-control">選擇照片<input accept="image/jpeg,image/png,image/webp" type="file" @change="selectStickerFile" /></label>
+        <p class="sticker-upload-note">支援 JPG、PNG、WebP；單張最大 3 MB。</p>
+        <p v-if="stickerError" class="profile-save-error" role="alert">{{ stickerError }}</p>
+        <div v-if="stickerPreviewUrl" class="sticker-preview"><img :src="stickerPreviewUrl" alt="貼圖預覽" /></div>
+        <button class="save" :disabled="!stickerFile || stickerUploading" type="submit">{{ stickerUploading ? '正在上傳與去背…' : '建立貼圖' }}</button>
+      </form>
+    </div>
+
     <div v-if="profileOpen && !profileConfigured" class="modal-backdrop">
       <form class="composer profile-form" @submit.prevent="saveProfile">
         <div class="composer-heading"><div><p class="eyebrow">YOUR PAIR</p><h2>{{ profileConfigured ? '設定名稱及顏色' : '先完成個人設定' }}</h2></div><button v-if="profileConfigured" type="button" @click="saveProfile">×</button></div>
@@ -286,6 +314,7 @@ type EventKind = 'together' | 'mine' | 'partner' | 'anniversary' | 'vacation' | 
 interface CoupleEvent { id: string; title: string; date: string; endDate?: string; time: string; endTime?: string; allDay: boolean; kind: EventKind; ownerId?: string; recurring?: 'yearly' }
 type WishCategory = 'place' | 'food' | 'activity' | 'other'
 interface CoupleWish { id: string; title: string; category: WishCategory; location?: string; ownerId?: string; scheduledEventId?: string; completed?: boolean }
+interface CalendarSticker { id: string; date: string; publicId: string; sourceUrl: string; x: number; y: number; scale: number }
 
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const { theme, toggleTheme } = useTheme()
@@ -311,6 +340,15 @@ const logoutConfirm = ref(false)
 const deleteConfirmId = ref('')
 const deleteWishConfirmId = ref('')
 const eventSaveConfirm = ref(false)
+const stickerComposerOpen = ref(false)
+const stickerDate = ref(todayKey)
+const stickerFile = ref<File | null>(null)
+const stickerPreviewUrl = ref('')
+const stickerError = ref('')
+const stickerUploading = ref(false)
+const selectedStickerId = ref('')
+const stickersHidden = ref(false)
+const stickerRevealVersion = ref(0)
 const activeTab = ref<'home' | 'anniversaries' | 'wishlist' | 'settings'>('home')
 type Tab = typeof activeTab.value
 const pendingTab = ref<Tab | null>(null)
@@ -357,6 +395,7 @@ watch(() => draft.date, startDate => {
 
 const events = ref<CoupleEvent[]>([])
 const wishes = ref<CoupleWish[]>([])
+const stickers = ref<CalendarSticker[]>([])
 const wishDraft = reactive<{ title: string; location: string; category: WishCategory }>({ title: '', location: '', category: 'place' })
 const wishCategories: { id: WishCategory; label: string }[] = [
   { id: 'place', label: '想去的地方' }, { id: 'food', label: '想吃的' }, { id: 'activity', label: '想做的事' }, { id: 'other', label: '其他' }
@@ -365,6 +404,8 @@ let schedulingWishId = ''
 interface CalendarMember { name: string; color: string; birthday?: string }
 const members = ref<Record<string, CalendarMember>>({})
 const guestStorageKey = 'usday-guest-calendar'
+const cloudinaryCloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME
+const cloudinaryUploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET
 const currentMemberId = computed(() => user.value?.uid ?? (guestMode.value ? 'local-guest' : ''))
 const partnerMember = computed(() => Object.entries(members.value).find(([id]) => id !== currentMemberId.value)?.[1] ?? null)
 const pendingWishes = computed(() => wishes.value.filter(wish => !wishIsCompleted(wish)))
@@ -392,6 +433,121 @@ const nextAnniversary = computed(() => events.value.filter(event => event.kind =
 const anniversaries = computed(() => events.value.filter(event => event.kind === 'anniversary').sort((a, b) => a.date.localeCompare(b.date)))
 
 function eventsFor(key: string) { return events.value.filter(event => repeatsYearly(event) ? key.slice(5) === event.date.slice(5) : key >= event.date && key <= (event.endDate ?? event.date)) }
+function stickersFor(key: string) { return stickers.value.filter(sticker => sticker.date === key) }
+function stickerImageUrl(sticker: CalendarSticker) {
+  return sticker.sourceUrl.replace('/image/upload/', '/image/upload/e_background_removal/f_auto,q_auto/')
+}
+function stickerStyle(sticker: CalendarSticker, index = 0) {
+  return { left: `${sticker.x}%`, top: `${sticker.y}%`, '--sticker-scale': sticker.scale, '--sticker-delay': `${index * 55}ms` }
+}
+function selectSticker(sticker: CalendarSticker) {
+  selectedStickerId.value = sticker.id
+  selectedDate.value = sticker.date
+}
+function retryStickerImage(event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  const retries = Number(image.dataset.retries ?? '0')
+  if (retries >= 6) return
+  image.dataset.retries = String(retries + 1)
+  window.setTimeout(() => { image.src = `${image.src.split('?')[0]}?retry=${Date.now()}` }, 1500)
+}
+let stickerDragTarget: HTMLElement | null = null
+let draggingStickerId = ''
+function beginStickerDrag(event: PointerEvent, sticker: CalendarSticker) {
+  const target = (event.currentTarget as HTMLElement).closest('.day-cell') as HTMLElement | null
+  if (!target) return
+  event.preventDefault()
+  selectSticker(sticker)
+  stickerDragTarget = target
+  draggingStickerId = sticker.id
+  ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+}
+function moveSticker(event: PointerEvent) {
+  if (!draggingStickerId || !stickerDragTarget) return
+  const sticker = stickers.value.find(item => item.id === draggingStickerId)
+  if (!sticker) return
+  const rect = stickerDragTarget.getBoundingClientRect()
+  sticker.x = Math.min(88, Math.max(12, ((event.clientX - rect.left) / rect.width) * 100))
+  sticker.y = Math.min(80, Math.max(28, ((event.clientY - rect.top) / rect.height) * 100))
+  requestCalendarSave()
+}
+function stopStickerDrag() { draggingStickerId = ''; stickerDragTarget = null }
+let stickerScrollTimer: ReturnType<typeof setTimeout> | undefined
+function handleStickerScroll() {
+  stickersHidden.value = true
+  if (stickerScrollTimer) clearTimeout(stickerScrollTimer)
+  stickerScrollTimer = setTimeout(() => {
+    stickersHidden.value = false
+    stickerRevealVersion.value += 1
+  }, 160)
+}
+function removeSelectedSticker() {
+  if (!selectedStickerId.value) return
+  stickers.value = stickers.value.filter(sticker => sticker.id !== selectedStickerId.value)
+  selectedStickerId.value = ''
+  requestCalendarSave()
+}
+function clearStickerDraft() {
+  if (stickerPreviewUrl.value) URL.revokeObjectURL(stickerPreviewUrl.value)
+  stickerPreviewUrl.value = ''
+  stickerFile.value = null
+  stickerError.value = ''
+}
+function openStickerComposer(date: string) {
+  clearStickerDraft()
+  stickerDate.value = date
+  stickerComposerOpen.value = true
+}
+function closeStickerComposer() {
+  if (stickerUploading.value) return
+  stickerComposerOpen.value = false
+  clearStickerDraft()
+}
+function selectStickerFile(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  stickerError.value = ''
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    stickerError.value = '請選擇 JPG、PNG 或 WebP 圖片。'
+    return
+  }
+  if (file.size > 3 * 1024 * 1024) {
+    stickerError.value = '圖片超過 3 MB，請先壓縮後再上傳。'
+    return
+  }
+  if (stickerPreviewUrl.value) URL.revokeObjectURL(stickerPreviewUrl.value)
+  stickerFile.value = file
+  stickerPreviewUrl.value = URL.createObjectURL(file)
+}
+async function saveSticker() {
+  if (!stickerFile.value || stickerUploading.value) return
+  if (!cloudinaryCloudName || !cloudinaryUploadPreset) {
+    stickerError.value = '尚未設定 Cloudinary 上傳資訊，請重新啟動網站後再試。'
+    return
+  }
+  stickerUploading.value = true
+  stickerError.value = ''
+  try {
+    const body = new FormData()
+    body.append('file', stickerFile.value)
+    body.append('upload_preset', cloudinaryUploadPreset)
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudinaryCloudName}/image/upload`, { method: 'POST', body })
+    const result = await response.json() as { public_id?: string; secure_url?: string; error?: { message?: string } }
+    if (!response.ok || !result.public_id || !result.secure_url) throw new Error(result.error?.message ?? '照片上傳失敗')
+    const sticker: CalendarSticker = { id: crypto.randomUUID(), date: stickerDate.value, publicId: result.public_id, sourceUrl: result.secure_url, x: 50, y: 54, scale: 1 }
+    stickers.value.push(sticker)
+    selectedStickerId.value = sticker.id
+    selectedDate.value = sticker.date
+    requestCalendarSave()
+    stickerComposerOpen.value = false
+    clearStickerDraft()
+  } catch (error) {
+    console.error('[UsDay] Unable to upload sticker:', error)
+    stickerError.value = error instanceof Error ? `上傳失敗：${error.message}` : '上傳失敗，請確認網路後再試。'
+  } finally {
+    stickerUploading.value = false
+  }
+}
 const eventLanesByWeek = computed(() => {
   const lanesByWeek = new Map<string, Map<string, number>>()
 
@@ -625,6 +781,7 @@ function closeComposer() {
   editingEvent.value = null
 }
 const hasOpenModal = computed(() => composerOpen.value
+  || stickerComposerOpen.value
   || (profileOpen.value && !profileConfigured.value)
   || inviteOpen.value
   || logoutConfirm.value
@@ -741,6 +898,7 @@ async function saveCalendar() {
     await setDoc(target, {
       events: events.value.map(event => firestoreData(event)),
       wishes: wishes.value.map(wish => firestoreData(wish)),
+      stickers: stickers.value.map(sticker => firestoreData(sticker)),
       updatedAt: serverTimestamp(),
     }, { merge: true })
   } catch (error) {
@@ -791,11 +949,12 @@ function saveGuestCalendar() {
   localStorage.setItem(guestStorageKey, JSON.stringify({
     events: events.value,
     wishes: wishes.value,
+    stickers: stickers.value,
     profile: { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, togetherColor: profile.togetherColor, anniversaryColor: profile.anniversaryColor },
   }))
 }
 function startGuestMode() {
-  let stored: { events?: CoupleEvent[]; wishes?: CoupleWish[]; profile?: Partial<CoupleProfile> } | null = null
+  let stored: { events?: CoupleEvent[]; wishes?: CoupleWish[]; stickers?: CalendarSticker[]; profile?: Partial<CoupleProfile> } | null = null
   try { stored = JSON.parse(localStorage.getItem(guestStorageKey) ?? 'null') }
   catch { localStorage.removeItem(guestStorageKey) }
   const guestProfile = { mineName: '訪客', birthday: '2000-01-01', mineColor: '#60a5fa', togetherColor: '#fdba74', anniversaryColor: '#737373', ...stored?.profile }
@@ -803,6 +962,7 @@ function startGuestMode() {
   Object.assign(profile, defaultProfile(), guestProfile)
   events.value = Array.isArray(stored?.events) ? stored.events : []
   wishes.value = Array.isArray(stored?.wishes) ? stored.wishes : []
+  stickers.value = Array.isArray(stored?.stickers) ? stored.stickers : []
   members.value = { 'local-guest': { name: profile.mineName, birthday: profile.birthday, color: profile.mineColor } }
   savedProfile.value = { mineName: profile.mineName, birthday: profile.birthday, mineColor: profile.mineColor, anniversaryColor: profile.anniversaryColor, togetherColor: profile.togetherColor }
   calendarId.value = 'local-guest-calendar'
@@ -815,6 +975,8 @@ function exitGuestMode() {
   guestMode.value = false
   events.value = []
   wishes.value = []
+  stickers.value = []
+  selectedStickerId.value = ''
   members.value = {}
   calendarId.value = ''
   calendarReady.value = false
@@ -893,9 +1055,10 @@ function startCalendarSync(id: string) {
   stopCalendarSync?.(); activeCalendarId = id; calendarReady.value = false
   stopCalendarSync = onSnapshot(doc(db, 'coupleCalendars', id), snapshot => {
     applyingRemoteData = true
-    const data = snapshot.data() as { events?: CoupleEvent[]; wishes?: CoupleWish[]; members?: Record<string, CalendarMember>; inviteCode?: string; togetherColor?: string; anniversaryColor?: string } | undefined
+    const data = snapshot.data() as { events?: CoupleEvent[]; wishes?: CoupleWish[]; stickers?: CalendarSticker[]; members?: Record<string, CalendarMember>; inviteCode?: string; togetherColor?: string; anniversaryColor?: string } | undefined
     events.value = data?.events ?? []
     wishes.value = data?.wishes ?? []
+    stickers.value = data?.stickers ?? []
     members.value = data?.members ?? {}
     activeInviteCode.value = data?.inviteCode ?? ''
     const togetherColorDirty = profile.togetherColor !== savedProfile.value.togetherColor
@@ -919,10 +1082,14 @@ function startCalendarSync(id: string) {
 }
 
 onMounted(() => {
+  window.addEventListener('pointermove', moveSticker)
+  window.addEventListener('pointerup', stopStickerDrag)
+  window.addEventListener('pointercancel', stopStickerDrag)
+  window.addEventListener('scroll', handleStickerScroll, { passive: true })
   stopAuthListener = onAuthStateChanged(auth, currentUser => {
     console.info('[UsDay] Firebase auth state:', currentUser?.isAnonymous ? 'anonymous' : currentUser?.uid ?? 'signed out')
     const signedInUser = currentUser?.isAnonymous ? null : currentUser
-    stopCalendarSync?.(); stopProfileSync?.(); activeCalendarId = ''; calendarReady.value = false; calendarId.value = ''; pairingReady.value = false; events.value = []; wishes.value = []; user.value = signedInUser; authReady.value = true
+    stopCalendarSync?.(); stopProfileSync?.(); activeCalendarId = ''; calendarReady.value = false; calendarId.value = ''; pairingReady.value = false; events.value = []; wishes.value = []; stickers.value = []; selectedStickerId.value = ''; user.value = signedInUser; authReady.value = true
     Object.assign(profile, defaultProfile())
     if (!signedInUser) return
     stopProfileSync = onSnapshot(doc(db, 'coupleProfiles', signedInUser.uid), snapshot => {
@@ -954,8 +1121,14 @@ onMounted(() => {
 onUnmounted(() => {
   if (calendarSaveTimer) clearTimeout(calendarSaveTimer)
   if (calendarSaveWarningTimer) clearTimeout(calendarSaveWarningTimer)
+  if (stickerScrollTimer) clearTimeout(stickerScrollTimer)
   document.body.style.overflow = previousBodyOverflow
   unlockSettingsScroll()
+  clearStickerDraft()
+  window.removeEventListener('pointermove', moveSticker)
+  window.removeEventListener('pointerup', stopStickerDrag)
+  window.removeEventListener('pointercancel', stopStickerDrag)
+  window.removeEventListener('scroll', handleStickerScroll)
   stopCalendarSync?.(); stopProfileSync?.(); stopAuthListener?.()
 })
 </script>
@@ -1668,6 +1841,9 @@ $surface: #fff;
 .day-cell.holiday:not(.today) {
   color:#171717
 }
+.day-cell.holiday:not(.today):not(.muted) {
+  color:#be123c
+}
 .date-number {
   position:absolute;
   top:6px;
@@ -1694,6 +1870,9 @@ $surface: #fff;
   max-width:38px;
   text-overflow:ellipsis;
   white-space:nowrap
+}
+.day-cell.holiday:not(.muted) .holiday-name {
+  color:#dc2626
 }
 .day-cell.muted,
 .day-cell.muted.holiday:not(.today) {
@@ -1785,6 +1964,66 @@ $surface: #fff;
   line-height:12px;
   text-align:center
 }
+.day-stickers {
+  position:absolute;
+  z-index:4;
+  inset:27px 0 2px;
+  pointer-events:none
+}
+.calendar-sticker {
+  position:absolute;
+  display:grid;
+  width:24px;
+  height:24px;
+  place-items:center;
+  cursor:grab;
+  pointer-events:auto;
+  touch-action:none;
+  transform:translate(-50%,-50%) scale(var(--sticker-scale));
+  transition:filter .15s ease
+}
+.calendar-sticker:active { cursor:grabbing }
+.calendar-sticker.selected { filter:drop-shadow(0 0 0 #fff) drop-shadow(0 0 2px #171717) }
+.calendar-sticker.stickers-hidden {
+  visibility:hidden;
+  opacity:0
+}
+.calendar-sticker img {
+  display:block;
+  max-width:100%;
+  max-height:100%;
+  object-fit:contain;
+  pointer-events:none
+}
+.calendar-sticker.stickers-revealing img {
+  animation:sticker-drop .34s cubic-bezier(.22,.9,.3,1.2) var(--sticker-delay) both
+}
+@keyframes sticker-drop {
+  0% { opacity:0; transform:translateY(-18px) scale(.72) }
+  72% { opacity:1; transform:translateY(2px) scale(1.05) }
+  100% { opacity:1; transform:translateY(0) scale(1) }
+}
+.agenda-actions {
+  display:flex;
+  align-items:center;
+  gap:8px
+}
+.small-sticker,.remove-sticker {
+  border:1px solid #d4d4d4;
+  border-radius:10px;
+  background:#fff;
+  color:#404040;
+  cursor:pointer;
+  font:inherit;
+  font-size:12px;
+  font-weight:800;
+  padding:8px 10px
+}
+.remove-sticker {
+  display:block;
+  margin:-8px auto 14px;
+  color:#b91c1c
+}
 .dots .together,.event-row.together .event-mark {
   background:#fb923c
 }
@@ -1830,6 +2069,44 @@ $surface: #fff;
 .composer label {
   color:#525252
 }
+.sticker-composer .sticker-upload-control {
+  display:grid;
+  gap:7px;
+  margin:0 0 6px;
+  color:#525252;
+  font-size:12px;
+  font-weight:800
+}
+.sticker-composer input[type=file] {
+  box-sizing:border-box;
+  width:100%;
+  padding:10px;
+  border:1px dashed #a3a3a3;
+  border-radius:11px;
+  background:#fafafa;
+  color:#525252;
+  font:inherit
+}
+.sticker-upload-note {
+  margin:0 0 16px;
+  color:#737373;
+  font-size:11px
+}
+.sticker-preview {
+  display:grid;
+  min-height:150px;
+  margin:0 0 18px;
+  padding:14px;
+  place-items:center;
+  border:1px dashed #d4d4d4;
+  border-radius:16px;
+  background:linear-gradient(45deg,#fafafa 25%,transparent 25%) 0 0/16px 16px,linear-gradient(-45deg,#fafafa 25%,transparent 25%) 0 0/16px 16px,#fff
+}
+.sticker-preview img {
+  max-width:100%;
+  max-height:220px;
+  object-fit:contain
+}
 .profile-copy {
   margin:0 0 20px;
   color:#737373;
@@ -1870,6 +2147,10 @@ $surface: #fff;
 @media(min-width:640px) {
   .day-cell {
     height:90px
+  }
+  .calendar-sticker {
+    width:27px;
+    height:27px
   }
   .event-bars i {
     font-size:10px;
@@ -2312,6 +2593,8 @@ $surface: #fff;
 .calendar-app--dark .month-heading button,.calendar-app--dark .small-add,.calendar-app--dark .composer-heading button { background:#3a2f37; color:#f5edf1 }
 .calendar-app--dark .day-cell { color:#f4e8ee }
 .calendar-app--dark .day-cell.selected { background:#493542; color:#fff }
+.calendar-app--dark .day-cell.holiday:not(.today):not(.muted) { color:#fda4af }
+.calendar-app--dark .day-cell.holiday:not(.muted) .holiday-name { color:#fb7185 }
 .calendar-app--dark .day-cell.muted,.calendar-app--dark .day-cell.muted.holiday:not(.today),.calendar-app--dark .day-cell.muted .holiday-name { color:#756772 }
 .calendar-app--dark .event-row,.calendar-app--dark .empty-day,.calendar-app--dark .theme-setting { border-color:#493b44; background:#30262d; color:#f5edf1 }
 .calendar-app--dark .wish-detail h3 { color:#f5edf1 }
