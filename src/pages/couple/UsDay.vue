@@ -81,7 +81,7 @@
           class="day-cell"
           :class="{ muted: !day.inMonth, selected: day.key === selectedDate, today: day.key === todayKey, holiday: holidayFor(day.key) }"
           type="button"
-          @click="selectedDate = day.key"
+          @click="selectDate(day.key)"
         >
           <span class="date-number">{{ day.day }}</span>
           <span v-if="holidayLabelFor(day.key)" class="holiday-name">{{ holidayLabelFor(day.key) }}</span>
@@ -111,7 +111,7 @@
     <section class="agenda">
       <div class="section-heading">
         <div><p class="eyebrow">SELECTED DAY</p><h2>{{ selectedDateLabel }}</h2></div>
-        <div class="agenda-actions"><button type="button" class="small-sticker" @click="openStickerComposer(selectedDate)">＋ 貼圖</button><button type="button" class="small-add" @click="openComposer(selectedDate)">＋</button></div>
+        <div class="agenda-actions"><button v-if="selectedSticker" class="small-remove-sticker" type="button" @click="stickerDeleteConfirm = true">移除</button><button type="button" class="small-sticker" @click="openStickerComposer(selectedDate)">＋ 貼圖</button><button type="button" class="small-add" @click="openComposer(selectedDate)">＋</button></div>
       </div>
       <div v-if="selectedHoliday" class="holiday-banner">🇹🇼 {{ selectedHoliday }} · 政府機關放假日</div>
       <div v-if="selectedEvents.length" class="event-list">
@@ -125,7 +125,6 @@
     </section>
 
     <p class="local-note">{{ guestMode ? '訪客試玩資料只儲存在這台裝置。' : '行程會同步儲存在你們共同的日曆中。' }}</p>
-    <button v-if="selectedStickerId" class="remove-sticker" type="button" @click="removeSelectedSticker">移除已選取的貼圖</button>
     </template>
 
     <section v-if="activeTab === 'settings'" class="settings-page">
@@ -225,7 +224,7 @@
     <div v-if="stickerComposerOpen" class="modal-backdrop" @click.self="closeStickerComposer">
       <form class="composer sticker-composer" @submit.prevent="saveSticker">
         <div class="composer-heading"><div><p class="eyebrow">PHOTO STICKER</p><h2>把回憶貼在日曆上</h2></div><button type="button" @click="closeStickerComposer">×</button></div>
-        <p class="profile-copy">選擇一張照片，會自動去背並貼到 {{ compactDate(stickerDate) }}。</p>
+        <p class="profile-copy">選擇一張照片貼到 {{ compactDate(stickerDate) }}。</p>
         <label class="sticker-upload-control">選擇照片<input accept="image/jpeg,image/png,image/webp" type="file" @change="selectStickerFile" /></label>
         <p class="sticker-upload-note">支援 JPG、PNG、WebP；單張最大 3 MB。</p>
         <p v-if="stickerError" class="profile-save-error" role="alert">{{ stickerError }}</p>
@@ -273,6 +272,14 @@
       <section class="composer confirm-modal">
         <p class="eyebrow">DELETE WISH</p><h2>確定刪除？</h2>
         <div class="confirm-actions"><button type="button" @click="deleteWishConfirmId = ''">取消</button><button class="confirm-logout" type="button" @click="confirmRemoveWish">確認刪除</button></div>
+      </section>
+    </div>
+
+    <div v-if="stickerDeleteConfirm" class="modal-backdrop" @click.self="stickerDeleteConfirm = false">
+      <section class="composer confirm-modal">
+        <p class="eyebrow">REMOVE STICKER</p>
+        <p class="profile-copy">移除這張貼圖？</p>
+        <div class="confirm-actions"><button type="button" @click="stickerDeleteConfirm = false">取消</button><button class="confirm-logout" type="button" @click="confirmRemoveSticker">確認移除</button></div>
       </section>
     </div>
 
@@ -339,6 +346,7 @@ const inviteOpen = ref(false)
 const logoutConfirm = ref(false)
 const deleteConfirmId = ref('')
 const deleteWishConfirmId = ref('')
+const stickerDeleteConfirm = ref(false)
 const eventSaveConfirm = ref(false)
 const stickerComposerOpen = ref(false)
 const stickerDate = ref(todayKey)
@@ -409,6 +417,7 @@ const cloudinaryUploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET
 const currentMemberId = computed(() => user.value?.uid ?? (guestMode.value ? 'local-guest' : ''))
 const partnerMember = computed(() => Object.entries(members.value).find(([id]) => id !== currentMemberId.value)?.[1] ?? null)
 const pendingWishes = computed(() => wishes.value.filter(wish => !wishIsCompleted(wish)))
+const selectedSticker = computed(() => stickers.value.find(sticker => sticker.id === selectedStickerId.value && sticker.date === selectedDate.value) ?? null)
 
 const monthLabel = computed(() => new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: 'long' }).format(displayedMonth.value))
 const calendarDays = computed(() => {
@@ -444,6 +453,10 @@ function selectSticker(sticker: CalendarSticker) {
   selectedStickerId.value = sticker.id
   selectedDate.value = sticker.date
 }
+function selectDate(date: string) {
+  selectedDate.value = date
+  selectedStickerId.value = ''
+}
 function retryStickerImage(event: Event) {
   const image = event.currentTarget as HTMLImageElement
   const retries = Number(image.dataset.retries ?? '0')
@@ -453,6 +466,7 @@ function retryStickerImage(event: Event) {
 }
 let stickerDragTarget: HTMLElement | null = null
 let draggingStickerId = ''
+let stickerDragChanged = false
 function beginStickerDrag(event: PointerEvent, sticker: CalendarSticker) {
   const target = (event.currentTarget as HTMLElement).closest('.day-cell') as HTMLElement | null
   if (!target) return
@@ -460,6 +474,7 @@ function beginStickerDrag(event: PointerEvent, sticker: CalendarSticker) {
   selectSticker(sticker)
   stickerDragTarget = target
   draggingStickerId = sticker.id
+  stickerDragChanged = false
   ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
 }
 function moveSticker(event: PointerEvent) {
@@ -469,9 +484,15 @@ function moveSticker(event: PointerEvent) {
   const rect = stickerDragTarget.getBoundingClientRect()
   sticker.x = Math.min(88, Math.max(12, ((event.clientX - rect.left) / rect.width) * 100))
   sticker.y = Math.min(80, Math.max(28, ((event.clientY - rect.top) / rect.height) * 100))
-  requestCalendarSave()
+  stickerDragChanged = true
 }
-function stopStickerDrag() { draggingStickerId = ''; stickerDragTarget = null }
+function stopStickerDrag() {
+  const shouldSave = Boolean(draggingStickerId && stickerDragChanged)
+  draggingStickerId = ''
+  stickerDragTarget = null
+  stickerDragChanged = false
+  if (shouldSave) requestCalendarSave()
+}
 let stickerScrollTimer: ReturnType<typeof setTimeout> | undefined
 function handleStickerScroll() {
   stickersHidden.value = true
@@ -482,10 +503,14 @@ function handleStickerScroll() {
   }, 160)
 }
 function removeSelectedSticker() {
-  if (!selectedStickerId.value) return
-  stickers.value = stickers.value.filter(sticker => sticker.id !== selectedStickerId.value)
+  if (!selectedSticker.value) return
+  stickers.value = stickers.value.filter(sticker => sticker.id !== selectedSticker.value?.id)
   selectedStickerId.value = ''
   requestCalendarSave()
+}
+function confirmRemoveSticker() {
+  stickerDeleteConfirm.value = false
+  removeSelectedSticker()
 }
 function clearStickerDraft() {
   if (stickerPreviewUrl.value) URL.revokeObjectURL(stickerPreviewUrl.value)
@@ -787,6 +812,7 @@ const hasOpenModal = computed(() => composerOpen.value
   || logoutConfirm.value
   || Boolean(deleteConfirmId.value)
   || Boolean(deleteWishConfirmId.value)
+  || stickerDeleteConfirm.value
   || eventSaveConfirm.value
   || unsavedProfileConfirm.value
   || Boolean(saveFailureMessage.value))
@@ -2008,7 +2034,7 @@ $surface: #fff;
   align-items:center;
   gap:8px
 }
-.small-sticker,.remove-sticker {
+.small-sticker,.small-remove-sticker {
   border:1px solid #d4d4d4;
   border-radius:10px;
   background:#fff;
@@ -2019,9 +2045,9 @@ $surface: #fff;
   font-weight:800;
   padding:8px 10px
 }
-.remove-sticker {
-  display:block;
-  margin:-8px auto 14px;
+.small-remove-sticker {
+  border-color:#fecaca;
+  background:#fff7f7;
   color:#b91c1c
 }
 .dots .together,.event-row.together .event-mark {
